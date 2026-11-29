@@ -1,4 +1,4 @@
-import { dailyActivity, dateKey, formatDate, formatDuration, formatRunDate, formatTime, hasSucceededOnDate, nextSchedule, relativeTime, runState, safeURL, statusCopy, validateSnapshot } from './status.js';
+import { dailyActivity, dateKey, formatDate, formatDuration, formatRunDate, formatTime, hasSucceededOnDate, nextSchedule, plural, relativeTime, runState, safeURL, statusCopy, validateSnapshot } from './status.js';
 
 const $ = (id) => document.getElementById(id);
 const demoMode = new URLSearchParams(location.search).get('demo');
@@ -61,7 +61,7 @@ function renderHistory(snapshot, { expanding = false } = {}) {
   shownRuns = new Map(runs.map((run) => [run.id, runState(run)]));
   $('empty-history').hidden = runs.length > 0;
   $('show-more').hidden = runs.length <= 3;
-  $('show-more').textContent = showAll ? 'Tampilkan lebih sedikit' : `Lihat semua ${runs.length} eksekusi`;
+  $('show-more').textContent = showAll ? 'Show fewer' : `View all ${runs.length} runs`;
   $('show-more').setAttribute('aria-expanded', String(showAll));
   for (const [index, run] of (showAll ? runs : runs.slice(0, 3)).entries()) {
     const state = runState(run);
@@ -73,7 +73,7 @@ function renderHistory(snapshot, { expanding = false } = {}) {
     else if (previous && !previous.has(run.id)) row.dataset.enter = 'new';
     else if (previous && previous.get(run.id) !== state) statusIcon.dataset.changed = '';
     const copy = element('div', 'run-copy');
-    const titles = { success: run.commitSha ? 'Commit harian berhasil' : 'Eksekusi harian berhasil', failure: 'Automasi harian gagal', running: 'Automasi sedang berjalan', cancelled: 'Eksekusi dibatalkan', waiting: 'Eksekusi dilewati' };
+    const titles = { success: run.commitSha ? 'Daily commit landed' : 'Daily run succeeded', failure: 'Daily run failed', running: 'Run in progress', cancelled: 'Run cancelled', waiting: 'Run skipped' };
     copy.append(element('h3', '', titles[state]));
     const time = element('time', '', formatRunDate(run.startedAt));
     if (run.startedAt) time.dateTime = run.startedAt;
@@ -81,12 +81,12 @@ function renderHistory(snapshot, { expanding = false } = {}) {
     row.append(statusIcon, copy, element('span', 'run-duration', formatDuration(run.durationSeconds, true)));
     const canInspect = state === 'failure' && snapshot.error && Number(snapshot.error.runId) === Number(run.id);
     const action = element(canInspect ? 'button' : 'a', `run-link${state === 'failure' ? ' run-link--error' : ''}`);
-    action.setAttribute('aria-label', `${state === 'failure' ? 'Lihat detail kegagalan' : 'Buka log'} run ${run.number}`);
+    action.setAttribute('aria-label', `${state === 'failure' ? 'View failure details for' : 'Open log for'} run ${run.number}`);
     if (canInspect) {
       action.type = 'button';
       action.style.border = 'none';
       action.style.background = 'transparent';
-      action.append(element('span', '', 'Lihat detail'));
+      action.append(element('span', '', 'Details'));
       action.insertAdjacentHTML('beforeend', '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m8 5 5 5-5 5"/></svg>');
       action.addEventListener('click', () => {
         renderError(snapshot.error);
@@ -97,7 +97,7 @@ function renderHistory(snapshot, { expanding = false } = {}) {
         replay(panel, 'is-spotlit');
       });
     } else {
-      if (state === 'failure') action.append(element('span', '', 'Lihat log'));
+      if (state === 'failure') action.append(element('span', '', 'View log'));
       action.insertAdjacentHTML('beforeend', '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 15 15 5M5 5h10v10"/></svg>');
       action.target = '_blank'; action.rel = 'noopener noreferrer';
       linkURL(action, run.url);
@@ -112,8 +112,8 @@ function selectDay(day, button) {
   const successes = day.runs.filter((run) => runState(run) === 'success').length;
   const failed = day.runs.filter((run) => runState(run) === 'failure').length;
   const count = day.runs.length;
-  const empty = day.state === 'failure' ? 'Tidak ada commit yang berhasil' : 'Belum ada eksekusi yang tercatat';
-  $('activity-selected').textContent = `${formatDate(day.date)} · ${count ? `${count} eksekusi${successes ? `, ${successes} berhasil` : ''}${failed ? `, ${failed} gagal` : ''}` : empty}`;
+  const empty = day.state === 'failure' ? 'No commit landed' : 'No runs recorded';
+  $('activity-selected').textContent = `${formatDate(day.date)} · ${count ? `${plural(count, 'run')}${successes ? `, ${successes} succeeded` : ''}${failed ? `, ${failed} failed` : ''}` : empty}`;
   $('activity-selected').hidden = false;
 }
 
@@ -125,7 +125,7 @@ function renderActivity(snapshot, now) {
   const tabKey = days.some((day) => day.key === selectedDay) ? selectedDay : days.at(-1).key;
   shownDays = days;
   $('activity-bars').replaceChildren();
-  const labels = { success: 'Berhasil', failure: 'Tidak berhasil commit', waiting: 'Belum ada eksekusi', pending: 'Hari ini masih diproses', running: 'Sedang berjalan', cancelled: 'Dibatalkan' };
+  const labels = { success: 'Committed', failure: 'No commit landed', waiting: 'No runs', pending: 'Today, still in progress', running: 'Running', cancelled: 'Cancelled' };
   const previous = shownBars;
   shownBars = new Map();
   for (const [index, day] of days.entries()) {
@@ -145,7 +145,7 @@ function renderActivity(snapshot, now) {
     if (focusedKey === day.key) button.focus({ preventScroll: true });
   }
   $('chart-start').textContent = formatDate(days[0].date, { year: undefined });
-  $('chart-end').textContent = 'Hari ini';
+  $('chart-end').textContent = 'Today';
 }
 
 function renderError(error) {
@@ -153,7 +153,7 @@ function renderError(error) {
   $('error-panel').hidden = !error;
   if (!error) return;
   $('error-step').textContent = [error.job, error.step].filter(Boolean).join(' / ');
-  $('error-message').textContent = error.message || 'Eksekusi gagal. Buka log GitHub untuk informasi selengkapnya.';
+  $('error-message').textContent = error.message || 'The run failed. Open the GitHub log for the full story.';
   const details = Array.isArray(error.details) ? error.details.filter((line) => typeof line === 'string') : [];
   $('error-log').textContent = details.join('\n\n');
   $('error-details').hidden = details.length === 0;
@@ -176,19 +176,19 @@ function render(snapshot, now = new Date()) {
   $('status-dot').dataset.state = state;
   const successAt = snapshot.lastSuccess?.completedAt || snapshot.lastSuccess?.startedAt;
   setValue($('last-date'), formatDate(successAt), animate);
-  setValue($('last-time'), successAt ? formatTime(successAt) : 'Menunggu eksekusi pertama', animate);
+  setValue($('last-time'), successAt ? formatTime(successAt) : 'Waiting for the first run', animate);
   const succeededToday = hasSucceededOnDate(snapshot.runs, snapshot.lastSuccess, dateKey(now));
   const next = nextSchedule(now, snapshot.schedule, { succeededToday });
   setValue($('next-date'), next?.label || '—', animate);
   setValue($('duration'), formatDuration(snapshot.latestRun?.durationSeconds), animate);
-  setValue($('run-number'), snapshot.latestRun ? `Run #${snapshot.latestRun.number}` : 'Belum ada eksekusi', animate);
+  setValue($('run-number'), snapshot.latestRun ? `Run #${snapshot.latestRun.number}` : 'No runs yet', animate);
   linkURL($('github-link'), snapshot.workflow?.url || snapshot.repository?.url || 'https://github.com');
   $('demo-notice').hidden = !isDemo;
   const generatedAt = snapshot.generatedAt && new Date(snapshot.generatedAt);
-  $('updated-at').textContent = generatedAt ? `Data diperbarui ${relativeTime(generatedAt, now)} · Waktu dalam WIB` : 'Waktu ditampilkan dalam WIB';
+  $('updated-at').textContent = generatedAt ? `Data updated ${relativeTime(generatedAt, now)} · Times in WIB (UTC+7)` : 'Times shown in WIB (UTC+7)';
   const stale = generatedAt && now - generatedAt > 36 * 3_600_000;
   $('data-notice').hidden = !stale;
-  if (stale) $('data-notice').textContent = `Belum ada pembaruan data sejak ${formatRunDate(generatedAt)}. Status di bawah adalah hasil terakhir yang tercatat; periksa workflow pelapor di GitHub.`;
+  if (stale) $('data-notice').textContent = `No fresh data since ${formatRunDate(generatedAt)}. What you see is the last recorded result; check the reporting workflow on GitHub.`;
   renderActivity(snapshot, now);
   renderHistory(snapshot);
   // A missed day can show a failure state while the latest run succeeded; only show error details for a failed latest run.
@@ -223,19 +223,19 @@ async function refresh(manual = false) {
       snapshot = demoSnapshot(demoMode);
     } else {
       const response = await fetch(`./data/status.json?t=${Date.now()}`, { cache: 'no-store', signal: AbortSignal.timeout(10_000) });
-      if (!response.ok) throw new Error('Data status belum dapat dimuat. Coba lagi sebentar.');
+      if (!response.ok) throw new Error('Status data could not be loaded. Try again in a moment.');
       snapshot = await response.json();
     }
     currentSnapshot = validateSnapshot(snapshot);
     await settle;
     render(currentSnapshot);
-    if (manual) { refreshDone(); toast(isDemo ? 'Data demo diperbarui.' : 'Status terbaru berhasil dimuat.'); }
+    if (manual) { refreshDone(); toast(isDemo ? 'Demo data refreshed.' : 'You are up to date.'); }
   } catch (error) {
     await settle;
     $('data-notice').hidden = false;
-    $('data-notice').textContent = location.protocol === 'file:' ? 'Buka halaman melalui server lokal (npm run dev) atau GitHub Pages agar data status dapat dimuat.' : 'Data terbaru belum dapat dimuat. Periksa koneksi atau workflow pelapor. Status yang tampil tetap menggunakan data terakhir yang berhasil dimuat.';
-    if (!currentSnapshot) $('status-caption').textContent = 'Data status belum tersedia';
-    if (manual) toast(error.name === 'TimeoutError' ? 'Koneksi terlalu lama. Coba perbarui lagi.' : 'Belum dapat mengambil data terbaru.');
+    $('data-notice').textContent = location.protocol === 'file:' ? 'Open this page through a local server (npm run dev) or GitHub Pages so the status data can load.' : 'Could not load the latest data. Check your connection or the reporting workflow. You are seeing the last data that loaded successfully.';
+    if (!currentSnapshot) $('status-caption').textContent = 'Status data not available yet';
+    if (manual) toast(error.name === 'TimeoutError' ? 'The connection timed out. Try refreshing again.' : 'Could not fetch the latest data.');
   } finally { refreshing = false; button.disabled = false; button.removeAttribute('aria-busy'); reveal(); }
 }
 
@@ -278,8 +278,8 @@ $('show-more').addEventListener('click', () => { showAll = !showAll; if (current
 $('copy-error').addEventListener('click', async () => {
   if (!activeError) return;
   const text = [activeError.message, `${activeError.job || ''} / ${activeError.step || ''}`, ...(activeError.details || [])].join('\n\n');
-  try { await navigator.clipboard.writeText(text); toast('Detail error disalin.'); }
-  catch { toast('Penyalinan tidak tersedia. Pilih teks error untuk menyalinnya.'); }
+  try { await navigator.clipboard.writeText(text); toast('Error details copied.'); }
+  catch { toast('Copying is not available here. Select the error text to copy it.'); }
 });
 
 await refresh();

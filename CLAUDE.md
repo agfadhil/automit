@@ -8,7 +8,7 @@ Automit makes one automatic GitHub commit per day (WIB, `Asia/Jakarta`, UTC+7) v
 
 - Plain HTML/CSS/ES modules, Node >= 22 (CI uses Node 24). **No dependencies** — not even dev dependencies. Don't add any without a strong reason.
 - Tests use the built-in `node:test` runner.
-- User-facing strings (UI, log messages, workflow step names, error messages) are in **Indonesian**. Code comments and the README are in English. Keep that split.
+- Everything is in **English**: UI copy, log messages, workflow step names, error messages, code comments and the README. Keep UI copy short, friendly and confident. Dates use `en-GB` formatting (`29 Nov 2026`, `16:07 WIB`).
 
 ## Commands
 
@@ -70,7 +70,7 @@ tests/
 - Failure conclusions (`failure`, `timed_out`, `action_required`, `startup_failure`, `stale`) are defined in both `build-status.mjs` and `status.js`.
 - Security posture of `publish-status.yml` is deliberate: read-only token in build, `persist-credentials: false`, only the default branch is checked out, nothing from the triggering run is downloaded or executed. The GitHub client only fetches constructed API paths (a check-run id is extracted from the URL rather than following it). Preserve these.
 - The big status icon follows the WIB day, not just the latest run: green `success` once today has a commit, yellow hourglass `pending` while today has none yet (including after a failed attempt with retries left, and while a run is in progress), red `failure` only after a day ended without a commit or when the latest run failed on top of a missed day (`statusCopy()`/`dailyActivity()` in `status.js`). The same `pending` state colors today's bar in the activity chart.
-- **Motion only on change.** `render()` rebuilds the chart/history every 60s, so `app.js` tracks what is on screen (`shownState`, `shownTitle`, `shownBars`) and only re-triggers animations (`replay()`) when something actually changed. An inline script in `index.html` sets `html[data-boot]`, which hides `.page-shell` until the first refresh settles (`reveal()`); a 4s CSS fallback shows it anyway if the module fails, and the hold is skipped under `prefers-reduced-motion`.
+- **Motion only on change.** `render()` rebuilds the chart/history every 60s, so `app.js` tracks what is on screen (`shownState`, `shownTitle`, `shownBars`) and only re-triggers animations (`replay()`) when something actually changed. An inline script in `index.html` sets `html[data-boot]`, which hides `.page-shell` until the first refresh settles (`reveal()`); a 4s CSS fallback shows it anyway if the module fails, and the hold is skipped under `prefers-reduced-motion`. The status orb is the deliberate exception: after its arrival it keeps gentle infinite idle loops (breathing rings, floating core, soft ripple, plus per-state icon motion). `prefers-reduced-motion` still turns all of it off.
 - The page must never show a fake success: missing/initial snapshots render a "waiting" state, and demo data is only loaded with an explicit `?demo=` param and is labelled as such.
 - Don't hand-edit `data/activity.json`; the daily workflow owns it. Commits titled `chore: daily activity …` in history are automated.
 - New scripts follow the existing pattern: export pure functions taking injectable `env`/`cwd`/`now`/`fetchImpl`/`get`, and run only when invoked as the entry point, so tests can import them.

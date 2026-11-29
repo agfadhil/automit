@@ -22,7 +22,7 @@ concurrency:
 
 jobs:
   build:
-    name: Perbarui status
+    name: Update status
     if: >-
       (github.event_name != 'push' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) &&
       (github.event_name != 'workflow_run' ||
@@ -43,25 +43,25 @@ jobs:
         with:
           ref: ${{ github.event.repository.default_branch || github.ref_name }}
           persist-credentials: false
-      - name: Siapkan Node.js
+      - name: Set up Node.js
         uses: actions/setup-node@v7
         with:
           node-version: 24
           package-manager-cache: false
-      - name: Ambil status dan siapkan halaman
+      - name: Fetch status and build the page
         run: node scripts/build-status.mjs
         env:
           GITHUB_TOKEN: ${{ github.token }}
           PUBLISH_ERROR_DETAILS: ${{ vars.PUBLISH_ERROR_DETAILS }}
-      - name: Konfigurasi GitHub Pages
+      - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
-      - name: Unggah halaman status
+      - name: Upload status page
         uses: actions/upload-pages-artifact@v3
         with:
           path: dist
 
   deploy:
-    name: Publikasikan halaman
+    name: Publish page
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -72,6 +72,6 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - name: Deploy ke GitHub Pages
+      - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4

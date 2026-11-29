@@ -13,10 +13,10 @@ export function demoSnapshot(mode = 'success', now = new Date()) {
   if (mode === 'running') { runs[0].status = 'in_progress'; runs[0].conclusion = null; runs[0].completedAt = null; runs[0].durationSeconds = null; runs[0].commitSha = null; }
   const failedRun = runs.find((run) => run.conclusion === 'failure');
   return {
-    schemaVersion: 1, repository: { owner: 'contoh', name: 'automit', defaultBranch: 'main', url: 'https://github.com' },
+    schemaVersion: 1, repository: { owner: 'example', name: 'automit', defaultBranch: 'main', url: 'https://github.com' },
     workflow: { file: 'daily-commit.yml', name: 'Daily Auto Commit', url: 'https://github.com' },
     schedule: { timezone: 'Asia/Jakarta', hours: [7, 10, 13, 16, 19], minute: 7 }, generatedAt: now.toISOString(),
     lastSuccess: runs.find((run) => run.conclusion === 'success') || null, latestRun: runs[0] || null, runs,
-    error: failedRun ? { runId: failedRun.id, message: 'Push ke repository ditolak. Token workflow belum memiliki izin untuk mengubah default branch.', step: 'Commit dan push aktivitas harian', job: 'Commit harian', details: ['remote: Permission to contoh/automit.git denied to github-actions[bot].', 'fatal: unable to access repository: The requested URL returned error: 403', 'Periksa permissions.contents: write dan aturan proteksi branch di repository.'], url: 'https://github.com' } : null,
+    error: failedRun ? { runId: failedRun.id, message: 'Push to the repository was rejected. The workflow token is not allowed to update the default branch.', step: 'Commit and push daily activity', job: 'Daily commit', details: ['remote: Permission to example/automit.git denied to github-actions[bot].', 'fatal: unable to access repository: The requested URL returned error: 403', 'Check permissions.contents: write and the branch protection rules in the repository.'], url: 'https://github.com' } : null,
   };
 }

@@ -21,4 +21,4 @@ const server = createServer(async (request, response) => {
     else createReadStream(file).pipe(response);
   } catch { response.writeHead(404).end('Not found'); }
 });
-server.listen(port, host, () => console.log(`Automit siap di http://${host}:${port}\nDemo berhasil: http://${host}:${port}/?demo=success\nDemo gagal: http://${host}:${port}/?demo=error`));
+server.listen(port, host, () => console.log(`Automit is running at http://${host}:${port}\nSuccess demo: http://${host}:${port}/?demo=success\nFailure demo: http://${host}:${port}/?demo=error`));

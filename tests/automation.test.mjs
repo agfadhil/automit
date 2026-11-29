@@ -78,7 +78,7 @@ test('filters out redundant same-day no-op schedule checks after daily commit su
     commits: [
       { sha: 'retry-pushed-sha', commit: { message: 'chore: daily activity 2026-10-20\n\nAutomit-Run: 21\nhttps://github.com/fadhil/automit/actions/runs/21' } },
     ],
-    jobs: [{ name: 'Commit harian', conclusion: 'failure', steps: [{ name: 'Push', conclusion: 'failure' }] }],
+    jobs: [{ name: 'Daily commit', conclusion: 'failure', steps: [{ name: 'Push', conclusion: 'failure' }] }],
   });
   const snapshot = await collectStatus({ repository: 'fadhil/automit', get });
   assert.deepEqual(snapshot.runs.map((item) => item.id), [21, 20]);
@@ -95,7 +95,7 @@ test('late scheduled runs skipped outside the WIB window never count as the day 
   const skippedBeforeSeven = run(23, 'success', { run_started_at: '2026-10-20T23:59:00Z', updated_at: '2026-10-20T23:59:09Z' });
   const { get } = mockApi({
     runs: [skippedBeforeSeven, skippedAfterMidnight, failedAt19, failedAt7],
-    jobs: [{ name: 'Commit harian', conclusion: 'failure', steps: [{ name: 'Push', conclusion: 'failure' }] }],
+    jobs: [{ name: 'Daily commit', conclusion: 'failure', steps: [{ name: 'Push', conclusion: 'failure' }] }],
   });
   const snapshot = await collectStatus({ repository: 'fadhil/automit', get });
   assert.deepEqual(snapshot.runs.map((item) => item.id), [21, 20]);
@@ -106,15 +106,15 @@ test('late scheduled runs skipped outside the WIB window never count as the day 
 test('failed push remains visible while preserving last successful execution', async () => {
   const { get } = mockApi({
     runs: [run(20, 'failure'), run(19)],
-    jobs: [{ name: 'Commit harian', conclusion: 'failure', html_url: 'https://github.com/fadhil/automit/actions/runs/20/job/1',
+    jobs: [{ name: 'Daily commit', conclusion: 'failure', html_url: 'https://github.com/fadhil/automit/actions/runs/20/job/1',
       check_run_url: 'https://api.github.com/repos/fadhil/automit/check-runs/123',
-      steps: [{ name: 'Checkout default branch', conclusion: 'success' }, { name: 'Commit dan push aktivitas harian', conclusion: 'failure' }] }],
+      steps: [{ name: 'Checkout default branch', conclusion: 'success' }, { name: 'Commit and push daily activity', conclusion: 'failure' }] }],
     annotations: [{ annotation_level: 'failure', message: 'remote: Permission denied. token=ghp_superSecretValue' }],
   });
   const snapshot = await collectStatus({ repository: 'fadhil/automit', get });
   assert.equal(snapshot.latestRun.conclusion, 'failure');
   assert.equal(snapshot.lastSuccess.id, 19);
-  assert.equal(snapshot.error.step, 'Commit dan push aktivitas harian');
+  assert.equal(snapshot.error.step, 'Commit and push daily activity');
   assert.match(snapshot.error.message, /Permission denied/);
   assert.doesNotMatch(JSON.stringify(snapshot.error), /superSecretValue/);
 });
@@ -122,7 +122,7 @@ test('failed push remains visible while preserving last successful execution', a
 test('recovered workflow retains the most recent historical error with its own run id', async () => {
   const { get, calls } = mockApi({
     runs: [run(20), run(19, 'failure'), run(18, 'failure')],
-    jobs: [{ name: 'Commit harian', conclusion: 'failure', steps: [{ name: 'Push', conclusion: 'failure' }] }],
+    jobs: [{ name: 'Daily commit', conclusion: 'failure', steps: [{ name: 'Push', conclusion: 'failure' }] }],
   });
   const snapshot = await collectStatus({ repository: 'fadhil/automit', get });
   assert.equal(snapshot.latestRun.conclusion, 'success');
@@ -161,7 +161,7 @@ test('completion from another repository cannot enter the published snapshot', a
 test('private repository annotations are not fetched without explicit opt-in', async () => {
   const { get, calls } = mockApi({
     privateRepo: true, runs: [run(20, 'failure')],
-    jobs: [{ name: 'Commit harian', conclusion: 'failure', check_run_url: 'https://api.github.com/repos/fadhil/automit/check-runs/123',
+    jobs: [{ name: 'Daily commit', conclusion: 'failure', check_run_url: 'https://api.github.com/repos/fadhil/automit/check-runs/123',
       steps: [{ name: 'Push', conclusion: 'failure' }] }],
     annotations: [{ annotation_level: 'failure', message: 'Internal detail' }],
   });
@@ -208,7 +208,7 @@ test('token is sent only to constructed GitHub API routes; API errors do not exp
     assert.equal(options.headers['X-GitHub-Api-Version'], '2026-03-10');
     return { ok: false, status: 403 };
   } });
-  await assert.rejects(get('/repos/fadhil/automit'), /GitHub API gagal \(403\)/);
+  await assert.rejects(get('/repos/fadhil/automit'), /GitHub API request failed \(403\)/);
 });
 
 test('Jakarta date and hour change at local WIB boundaries rather than UTC', () => {
@@ -274,7 +274,7 @@ test('daily commit is idempotent, skips out-of-window 1 AM WIB schedule runs, an
 });
 
 test('daily script refuses to reset a normal developer checkout', () => {
-  assert.throws(() => runDailyCommit({ env: {} }), /melalui GitHub Actions/);
+  assert.throws(() => runDailyCommit({ env: {} }), /through GitHub Actions/);
 });
 
 test('rejected push reports failure without rewriting remote history', () => {
