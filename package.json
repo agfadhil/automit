@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Halaman status dan commit GitHub otomatis harian, tanpa dependensi runtime.",
+  "description": "Daily automatic GitHub commits with a status page, zero runtime dependencies.",
   "scripts": {
     "dev": "node scripts/serve.mjs",
     "start": "node scripts/serve.mjs",

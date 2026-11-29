@@ -19,27 +19,27 @@ export function jakartaHour(date = new Date()) {
 
 export function runDailyCommit({ env = process.env, cwd = process.cwd(), now = new Date() } = {}) {
   if (env.GITHUB_ACTIONS !== 'true') {
-    throw new Error('Jalankan melalui GitHub Actions; script ini memakai checkout runner sementara.');
+    throw new Error('Run this through GitHub Actions; the script relies on a throwaway runner checkout.');
   }
   const branch = env.DEFAULT_BRANCH;
   if (!branch || branch.startsWith('-') || !env.GITHUB_REPOSITORY || !env.GITHUB_RUN_ID) {
-    throw new Error('Konteks repository, default branch, atau workflow run tidak tersedia.');
+    throw new Error('Repository, default branch or workflow run context is missing.');
   }
   const git = (...args) => execFileSync('git', args, {
     cwd, encoding: 'utf8', env: { ...process.env, ...env, TZ: 'Asia/Jakarta' }, stdio: ['ignore', 'pipe', 'pipe'],
   }).trim();
-  if (git('status', '--porcelain')) throw new Error('Checkout runner harus bersih sebelum membuat commit.');
+  if (git('status', '--porcelain')) throw new Error('The runner checkout must be clean before committing.');
   const date = jakartaDate(now);
   const hour = jakartaHour(now);
   if (env.GITHUB_EVENT_NAME === 'schedule' && hour < 7) {
     const commitSha = git('rev-parse', 'HEAD');
-    console.log(`Di luar jam operasional terjadwal (07.00-24.00 WIB, saat ini jam ${String(hour).padStart(2, '0')}.00 WIB); melewati auto-commit.`);
+    console.log(`Outside the scheduled window (07:00-24:00 WIB, now ${String(hour).padStart(2, '0')}:00 WIB); skipping the auto-commit.`);
     return { changed: false, date, commitSha };
   }
   const author = env.COMMIT_AUTHOR_NAME || env.AUTOMIT_ACTOR;
   const email = env.COMMIT_AUTHOR_EMAIL || `${env.AUTOMIT_ACTOR_ID}+${env.AUTOMIT_ACTOR}@users.noreply.github.com`;
   if (!author || (!env.COMMIT_AUTHOR_EMAIL && (!env.AUTOMIT_ACTOR_ID || !env.AUTOMIT_ACTOR))) {
-    throw new Error('Identitas author commit tidak tersedia.');
+    throw new Error('Commit author identity is missing.');
   }
   git('config', 'user.name', author);
   git('config', 'user.email', email);
@@ -56,13 +56,13 @@ export function runDailyCommit({ env = process.env, cwd = process.cwd(), now = n
     try {
       previous = JSON.parse(readFileSync(activityFile, 'utf8'));
     } catch (error) {
-      if (error.code !== 'ENOENT') throw new Error('data/activity.json tidak valid; perbaiki file sebelum menjalankan ulang.');
+      if (error.code !== 'ENOENT') throw new Error('data/activity.json is invalid; fix the file before re-running.');
     }
     if (previous?.date === date) {
       const commitSha = git('rev-parse', 'HEAD');
-      console.log(`Aktivitas ${date} sudah tersimpan; tidak membuat commit tambahan.`);
+      console.log(`Activity for ${date} is already recorded; no extra commit needed.`);
       if (env.GITHUB_STEP_SUMMARY) {
-        appendFileSync(env.GITHUB_STEP_SUMMARY, `Aktivitas harian **${date}** sudah tercatat sebelumnya (\`${commitSha}\`); melewati auto-commit tambahan.\n`);
+        appendFileSync(env.GITHUB_STEP_SUMMARY, `Daily activity for **${date}** was already recorded (\`${commitSha}\`); skipping an extra auto-commit.\n`);
       }
       if (env.GITHUB_OUTPUT) {
         appendFileSync(env.GITHUB_OUTPUT, `changed=false\ndate=${date}\ncommit_sha=${commitSha}\n`);
@@ -84,9 +84,9 @@ export function runDailyCommit({ env = process.env, cwd = process.cwd(), now = n
     try {
       git('push', 'origin', `HEAD:refs/heads/${branch}`);
       const commitSha = git('rev-parse', 'HEAD');
-      console.log(`Aktivitas ${date} berhasil dipush (${commitSha.slice(0, 7)}).`);
+      console.log(`Activity for ${date} pushed (${commitSha.slice(0, 7)}).`);
       if (env.GITHUB_STEP_SUMMARY) {
-        appendFileSync(env.GITHUB_STEP_SUMMARY, `Commit harian **${date}** berhasil: \`${commitSha}\`.\n`);
+        appendFileSync(env.GITHUB_STEP_SUMMARY, `Daily commit for **${date}** landed: \`${commitSha}\`.\n`);
       }
       if (env.GITHUB_OUTPUT) {
         appendFileSync(env.GITHUB_OUTPUT, `changed=true\ndate=${date}\ncommit_sha=${commitSha}\n`);
@@ -94,11 +94,11 @@ export function runDailyCommit({ env = process.env, cwd = process.cwd(), now = n
       return { changed: true, date, commitSha };
     } catch (error) {
       lastError = error;
-      console.warn(`Push percobaan ${attempt}/3 gagal; memeriksa kembali default branch.`);
+      console.warn(`Push attempt ${attempt}/3 failed; re-checking the default branch.`);
     }
   }
   const stderr = lastError?.stderr?.toString().trim();
-  throw new Error(stderr || 'Push gagal setelah tiga percobaan. Periksa izin token dan aturan default branch.');
+  throw new Error(stderr || 'Push failed after three attempts. Check the token permissions and default branch rules.');
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
@@ -106,7 +106,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     runDailyCommit();
   } catch (error) {
     const message = String(error.message).replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A');
-    console.error(`::error title=Daily auto commit gagal::${message}`);
+    console.error(`::error title=Daily auto commit failed::${message}`);
     process.exitCode = 1;
   }
 }

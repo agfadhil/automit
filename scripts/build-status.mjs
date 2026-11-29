@@ -108,7 +108,7 @@ export function createGitHubClient({ token, apiUrl = 'https://api.github.com', f
       signal: AbortSignal.timeout(20_000),
     });
     if (response.status === 404 && allowNotFound) return null;
-    if (!response.ok) throw new Error(`GitHub API gagal (${response.status}) saat membaca status workflow.`);
+    if (!response.ok) throw new Error(`GitHub API request failed (${response.status}) while reading the workflow status.`);
     return response.json();
   };
 }
@@ -119,7 +119,7 @@ async function findFailure({ run, get, prefix, publishDetails }) {
   const failedJob = jobs.find((job) => FAILURE_CONCLUSIONS.has(job.conclusion));
   const failedStep = failedJob?.steps?.find((step) => FAILURE_CONCLUSIONS.has(step.conclusion));
   const job = sanitizeMessage(failedJob?.name || 'Workflow', 160);
-  const step = sanitizeMessage(failedStep?.name || (run.conclusion === 'timed_out' ? 'Batas waktu eksekusi' : 'Eksekusi workflow'), 160);
+  const step = sanitizeMessage(failedStep?.name || (run.conclusion === 'timed_out' ? 'Run time limit' : 'Workflow run'), 160);
   let details = [];
   if (publishDetails && failedJob?.check_run_url) {
     // Derive a numeric check id, never follow an arbitrary URL with the token.
@@ -134,7 +134,7 @@ async function findFailure({ run, get, prefix, publishDetails }) {
   }
   return {
     runId: Number(run.id),
-    message: details[0] || `Automasi gagal pada langkah “${step}”. Buka GitHub Actions untuk melihat log lengkap.`,
+    message: details[0] || `The automation failed at step “${step}”. Open GitHub Actions for the full log.`,
     step,
     job,
     details,
@@ -202,8 +202,8 @@ export async function collectStatus({
     } catch {
       error = {
         runId: Number(rawFailure.id),
-        message: 'Automasi gagal. Detail error belum dapat diambil; buka log GitHub Actions.',
-        step: 'Eksekusi workflow', job: 'Workflow', details: [], url: rawFailure.html_url || null,
+        message: 'The automation failed. Error details could not be fetched; open the GitHub Actions log.',
+        step: 'Workflow run', job: 'Workflow', details: [], url: rawFailure.html_url || null,
       };
     }
   }
@@ -246,7 +246,7 @@ export async function buildSite({ env = process.env, cwd = process.cwd(), fetchI
   await writeFile(resolve(output, 'data/status.json'), `${JSON.stringify(status, null, 2)}\n`);
   await writeFile(resolve(output, '.nojekyll'), '');
   // An initial deployment is valid even before the daily workflow has ever run.
-  console.log(`Status diperbarui: ${status.runs.length} eksekusi, ${status.latestRun?.conclusion || 'menunggu eksekusi pertama'}.`);
+  console.log(`Status updated: ${status.runs.length} runs, ${status.latestRun?.conclusion || 'waiting for the first run'}.`);
   return status;
 }
 
