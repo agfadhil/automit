@@ -61,7 +61,14 @@ function renderHistory(snapshot) {
       action.style.background = 'transparent';
       action.append(element('span', '', 'Lihat detail'));
       action.insertAdjacentHTML('beforeend', '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m8 5 5 5-5 5"/></svg>');
-      action.addEventListener('click', () => { renderError(snapshot.error); $('error-details').open = true; $('error-panel').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'center' }); });
+      action.addEventListener('click', () => {
+        renderError(snapshot.error);
+        $('error-details').open = true;
+        const panel = $('error-panel');
+        panel.focus({ preventScroll: true });
+        panel.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'center' });
+        replay(panel, 'is-spotlit');
+      });
     } else {
       if (state === 'failure') action.append(element('span', '', 'Lihat log'));
       action.insertAdjacentHTML('beforeend', '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 15 15 5M5 5h10v10"/></svg>');
@@ -178,7 +185,15 @@ async function refresh(manual = false) {
     $('data-notice').textContent = location.protocol === 'file:' ? 'Buka halaman melalui server lokal (npm run dev) atau GitHub Pages agar data status dapat dimuat.' : 'Data terbaru belum dapat dimuat. Periksa koneksi atau workflow pelapor. Status yang tampil tetap menggunakan data terakhir yang berhasil dimuat.';
     if (!currentSnapshot) $('status-caption').textContent = 'Data status belum tersedia';
     if (manual) toast(error.name === 'TimeoutError' ? 'Koneksi terlalu lama. Coba perbarui lagi.' : 'Belum dapat mengambil data terbaru.');
-  } finally { refreshing = false; button.disabled = false; button.removeAttribute('aria-busy'); }
+  } finally { refreshing = false; button.disabled = false; button.removeAttribute('aria-busy'); reveal(); }
+}
+
+// First render only: lift the boot hold set in index.html and play the entrance choreography.
+function reveal() {
+  const root = document.documentElement;
+  if (!('boot' in root.dataset)) return;
+  delete root.dataset.boot;
+  replay(document.querySelector('.page-shell'), 'is-intro');
 }
 
 $('refresh-button').addEventListener('click', () => refresh(true));

@@ -5,6 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#f8faf9" />
     <meta name="description" content="Status commit otomatis harian, waktu keberhasilan terakhir, dan detail kegagalan dalam satu halaman." />
+    <!-- Lets CSS hold the page back until the first status render, so the placeholder never flashes. -->
+    <script>document.documentElement.dataset.boot = '';</script>
     <title>Automit — Status automasi</title>
     <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg" />
     <link rel="stylesheet" href="./assets/styles.css" />
@@ -58,6 +60,13 @@
           </div>
         </section>
 
+        <aside id="error-panel" class="error-panel" tabindex="-1" aria-labelledby="error-title" hidden>
+          <div class="error-header"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v6m0 3v.1"/></svg><div><h2 id="error-title">Detail kegagalan terakhir</h2><p id="error-step"></p></div><button id="copy-error" class="button button-error" type="button"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M12 7V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1h3"/></svg><span>Salin error</span></button></div>
+          <p id="error-message" class="error-message"></p>
+          <details id="error-details"><summary>Pesan error dari GitHub<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m6 8 4 4 4-4"/></svg></summary><pre id="error-log"></pre></details>
+          <a id="error-run-link" class="error-run-link" target="_blank" rel="noopener noreferrer">Buka log lengkap di GitHub<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 15 15 5M5 5h10v10"/></svg></a>
+        </aside>
+
         <section class="history-section" aria-labelledby="history-heading">
           <div class="section-heading history-heading"><h2 id="history-heading">Riwayat eksekusi</h2><button id="refresh-button" class="button button-secondary" type="button"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M16 7a6.3 6.3 0 1 0 .1 5M16 3v4h-4"/></svg><span>Perbarui</span></button></div>
           <div id="history-list" class="history-list"></div>
@@ -65,12 +74,6 @@
           <button id="show-more" type="button" class="show-more" hidden>Lihat semua eksekusi</button>
         </section>
 
-        <aside id="error-panel" class="error-panel" aria-labelledby="error-title" hidden>
-          <div class="error-header"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v6m0 3v.1"/></svg><div><h2 id="error-title">Detail kegagalan terakhir</h2><p id="error-step"></p></div><button id="copy-error" class="button button-error" type="button"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M12 7V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1h3"/></svg><span>Salin error</span></button></div>
-          <p id="error-message" class="error-message"></p>
-          <details id="error-details"><summary>Pesan error dari GitHub<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m6 8 4 4 4-4"/></svg></summary><pre id="error-log"></pre></details>
-          <a id="error-run-link" class="error-run-link" target="_blank" rel="noopener noreferrer">Buka log lengkap di GitHub<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 15 15 5M5 5h10v10"/></svg></a>
-        </aside>
       </main>
 
       <footer class="site-footer"><p><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M10 6v4l3 2"/></svg>Otomatis setiap hari <span class="footer-separator">·</span> <span>07.07–19.07 WIB (cek tiap 3 jam)</span></p><span id="updated-at">Waktu ditampilkan dalam WIB</span></footer>
