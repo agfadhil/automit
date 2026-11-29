@@ -111,7 +111,7 @@ function renderActivity(snapshot, now) {
     if (selectedDay === day.key) selectDay(day, button);
   }
   $('chart-start').textContent = formatDate(days[0].date, { year: undefined });
-  $('chart-end').textContent = formatDate(days.at(-1).date, { year: undefined });
+  $('chart-end').textContent = 'Hari ini';
 }
 
 function renderError(error) {
