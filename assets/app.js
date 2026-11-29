@@ -9,6 +9,10 @@ let selectedDay = null;
 let toastTimer;
 let activeError = null;
 let refreshing = false;
+// What is currently on screen, so the 60s refresh only animates real changes.
+let shownState = null;
+let shownTitle = null;
+let shownBars = null;
 
 const icons = {
   success: '<path d="m7 16 6 6L25 10"/>',
@@ -19,7 +23,10 @@ const icons = {
   pending: '<path d="M10 6h12M10 26h12"/><path d="M12 6v4c0 3 4 4.5 4 6s-4 3-4 6v4M20 6v4c0 3-4 4.5-4 6s4 3 4 6v4"/>',
 };
 
-function symbol(state) { return `<svg viewBox="0 0 32 32" aria-hidden="true">${icons[state] || icons.waiting}</svg>`; }
+// pathLength="1" lets CSS draw any stroke with a normalized dash offset.
+function symbol(state) { return `<svg viewBox="0 0 32 32" aria-hidden="true">${(icons[state] || icons.waiting).replace(/<(path|circle)/g, '<$1 pathLength="1"')}</svg>`; }
+// Restart a CSS animation by toggling its class across a forced reflow.
+function replay(node, className) { node.classList.remove(className); void node.offsetWidth; node.classList.add(className); }
 function element(tag, className, text) { const node = document.createElement(tag); if (className) node.className = className; if (text !== undefined) node.textContent = text; return node; }
 function linkURL(node, value) { const url = safeURL(value); if (url) { node.href = url; node.hidden = false; } else { node.removeAttribute('href'); node.hidden = true; } }
 function toast(message) { clearTimeout(toastTimer); $('toast').textContent = message; $('toast').hidden = false; toastTimer = setTimeout(() => { $('toast').hidden = true; }, 3500); }
@@ -80,9 +87,15 @@ function renderActivity(snapshot, now) {
   const days = dailyActivity(snapshot.runs, now);
   $('activity-bars').replaceChildren();
   const labels = { success: 'Berhasil', failure: 'Tidak berhasil commit', waiting: 'Belum ada eksekusi', pending: 'Hari ini masih diproses', running: 'Sedang berjalan', cancelled: 'Dibatalkan' };
-  for (const day of days) {
+  const previous = shownBars;
+  shownBars = new Map();
+  for (const [index, day] of days.entries()) {
     const button = element('button', 'activity-bar');
     button.type = 'button'; button.dataset.state = day.state;
+    // Staggered grow-in on first render; afterwards only bars whose state changed.
+    if (!previous) { button.dataset.enter = ''; button.style.setProperty('--i', index); }
+    else if (previous.get(day.key) !== day.state) button.dataset.enter = '';
+    shownBars.set(day.key, day.state);
     button.setAttribute('aria-label', `${formatDate(day.date)}: ${labels[day.state]}`);
     button.setAttribute('aria-pressed', String(selectedDay === day.key));
     button.title = `${formatDate(day.date)} · ${labels[day.state]}`;
@@ -111,8 +124,13 @@ function render(snapshot, now = new Date()) {
   $('status-title').textContent = title;
   $('status-description').textContent = description;
   $('status-caption').textContent = caption;
-  $('status-symbol').dataset.state = state;
-  $('status-symbol').querySelector('.status-orbit-inner').innerHTML = symbol(state);
+  if (state !== shownState) {
+    shownState = state;
+    $('status-symbol').dataset.state = state;
+    $('status-symbol').querySelector('.status-orbit-inner').innerHTML = symbol(state);
+    replay($('status-symbol'), 'is-arriving');
+  }
+  if (title !== shownTitle) { shownTitle = title; replay(document.querySelector('.hero'), 'is-updating'); }
   $('status-dot').dataset.state = state;
   const successAt = snapshot.lastSuccess?.completedAt || snapshot.lastSuccess?.startedAt;
   $('last-date').textContent = formatDate(successAt);
