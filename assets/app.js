@@ -13,6 +13,7 @@ let refreshing = false;
 let shownState = null;
 let shownTitle = null;
 let shownBars = null;
+let shownDays = [];
 
 const icons = {
   success: '<path d="m7 16 6 6L25 10"/>',
@@ -81,7 +82,7 @@ function renderHistory(snapshot) {
 
 function selectDay(day, button) {
   selectedDay = day.key;
-  for (const bar of $('activity-bars').children) bar.setAttribute('aria-pressed', String(bar === button));
+  for (const bar of $('activity-bars').children) { bar.setAttribute('aria-pressed', String(bar === button)); bar.tabIndex = bar === button ? 0 : -1; }
   const successes = day.runs.filter((run) => runState(run) === 'success').length;
   const failed = day.runs.filter((run) => runState(run) === 'failure').length;
   const count = day.runs.length;
@@ -92,13 +93,19 @@ function selectDay(day, button) {
 
 function renderActivity(snapshot, now) {
   const days = dailyActivity(snapshot.runs, now);
+  // The rebuild below would drop keyboard focus; remember which day had it.
+  const focusedKey = $('activity-bars').contains(document.activeElement) ? document.activeElement.dataset.key : null;
+  // Roving tabindex: the bars are one tab stop, entered on the selected day (or today).
+  const tabKey = days.some((day) => day.key === selectedDay) ? selectedDay : days.at(-1).key;
+  shownDays = days;
   $('activity-bars').replaceChildren();
   const labels = { success: 'Berhasil', failure: 'Tidak berhasil commit', waiting: 'Belum ada eksekusi', pending: 'Hari ini masih diproses', running: 'Sedang berjalan', cancelled: 'Dibatalkan' };
   const previous = shownBars;
   shownBars = new Map();
   for (const [index, day] of days.entries()) {
     const button = element('button', 'activity-bar');
-    button.type = 'button'; button.dataset.state = day.state;
+    button.type = 'button'; button.dataset.state = day.state; button.dataset.key = day.key;
+    button.tabIndex = day.key === tabKey ? 0 : -1;
     // Staggered grow-in on first render; afterwards only bars whose state changed.
     if (!previous) { button.dataset.enter = ''; button.style.setProperty('--i', index); }
     else if (previous.get(day.key) !== day.state) button.dataset.enter = '';
@@ -109,6 +116,7 @@ function renderActivity(snapshot, now) {
     button.addEventListener('click', () => selectDay(day, button));
     $('activity-bars').append(button);
     if (selectedDay === day.key) selectDay(day, button);
+    if (focusedKey === day.key) button.focus({ preventScroll: true });
   }
   $('chart-start').textContent = formatDate(days[0].date, { year: undefined });
   $('chart-end').textContent = 'Hari ini';
@@ -195,6 +203,32 @@ function reveal() {
   delete root.dataset.boot;
   replay(document.querySelector('.page-shell'), 'is-intro');
 }
+
+// Bars are ~7px wide on phones, far below a usable touch target. The whole chart area
+// picks the nearest day instead, and dragging across it scrubs from day to day.
+function scrubTo(x) {
+  const bars = [...$('activity-bars').children];
+  let index = -1;
+  let distance = Infinity;
+  bars.forEach((bar, i) => { const box = bar.getBoundingClientRect(); const d = Math.abs(x - (box.left + box.width / 2)); if (d < distance) { distance = d; index = i; } });
+  if (index >= 0 && bars[index].getAttribute('aria-pressed') !== 'true' && shownDays[index]) selectDay(shownDays[index], bars[index]);
+}
+const chart = document.querySelector('.activity-chart');
+chart.addEventListener('pointerdown', (event) => {
+  if (event.button !== 0) return;
+  scrubTo(event.clientX);
+  if (event.pointerType !== 'mouse') chart.setPointerCapture(event.pointerId);
+});
+chart.addEventListener('pointermove', (event) => { if (chart.hasPointerCapture(event.pointerId)) scrubTo(event.clientX); });
+$('activity-bars').addEventListener('keydown', (event) => {
+  const bars = [...$('activity-bars').children];
+  const index = bars.indexOf(document.activeElement);
+  const next = { ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: bars.length - 1 }[event.key];
+  if (index < 0 || next === undefined || !bars[next]) return;
+  event.preventDefault();
+  bars[next].focus();
+  selectDay(shownDays[next], bars[next]);
+});
 
 $('refresh-button').addEventListener('click', () => refresh(true));
 $('show-more').addEventListener('click', () => { showAll = !showAll; if (currentSnapshot) renderHistory(currentSnapshot); });
