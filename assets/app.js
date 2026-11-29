@@ -14,6 +14,7 @@ let shownState = null;
 let shownTitle = null;
 let shownBars = null;
 let shownDays = [];
+let shownRuns = null;
 
 const icons = {
   success: '<path d="m7 16 6 6L25 10"/>',
@@ -30,22 +31,47 @@ function symbol(state) { return `<svg viewBox="0 0 32 32" aria-hidden="true">${(
 function replay(node, className) { node.classList.remove(className); void node.offsetWidth; node.classList.add(className); }
 function element(tag, className, text) { const node = document.createElement(tag); if (className) node.className = className; if (text !== undefined) node.textContent = text; return node; }
 function linkURL(node, value) { const url = safeURL(value); if (url) { node.href = url; node.hidden = false; } else { node.removeAttribute('href'); node.hidden = true; } }
-function toast(message) { clearTimeout(toastTimer); $('toast').textContent = message; $('toast').hidden = false; toastTimer = setTimeout(() => { $('toast').hidden = true; }, 3500); }
+const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+function toast(message) {
+  clearTimeout(toastTimer);
+  const node = $('toast');
+  node.textContent = message; node.classList.remove('is-leaving'); node.hidden = false;
+  // The exit animation is CSS; hide on a timer too, since reduced motion disables it.
+  toastTimer = setTimeout(() => { node.classList.add('is-leaving'); toastTimer = setTimeout(() => { node.hidden = true; node.classList.remove('is-leaving'); }, 200); }, 3500);
+}
+// Swap a value with a short slide (old out upwards, new in from below). Unchanged text is left alone.
+function setValue(node, text, animate) {
+  if (node.textContent === text) return;
+  if (!animate || reducedMotion() || !node.animate) { node.textContent = text; return; }
+  const token = (node.valueToken || 0) + 1;
+  node.valueToken = token;
+  node.animate([{ opacity: 1, translate: '0 0' }, { opacity: 0, translate: '0 -.4em' }], { duration: 140, easing: 'ease-in' }).finished.then(() => {
+    if (node.valueToken !== token) return;
+    node.textContent = text;
+    node.animate([{ opacity: 0, translate: '0 .4em' }, { opacity: 1, translate: '0 0' }], { duration: 320, easing: 'cubic-bezier(.22,1,.36,1)' });
+  });
+}
 
-function renderHistory(snapshot) {
+function renderHistory(snapshot, { expanding = false } = {}) {
   const history = $('history-list');
   history.replaceChildren();
   const runs = snapshot.runs;
+  // Every known run (not just the visible ones), so expanding the list never counts as "new".
+  const previous = shownRuns;
+  shownRuns = new Map(runs.map((run) => [run.id, runState(run)]));
   $('empty-history').hidden = runs.length > 0;
   $('show-more').hidden = runs.length <= 3;
   $('show-more').textContent = showAll ? 'Tampilkan lebih sedikit' : `Lihat semua ${runs.length} eksekusi`;
   $('show-more').setAttribute('aria-expanded', String(showAll));
-  for (const run of showAll ? runs : runs.slice(0, 3)) {
+  for (const [index, run] of (showAll ? runs : runs.slice(0, 3)).entries()) {
     const state = runState(run);
     const row = element('article', 'history-row');
     const statusIcon = element('span', 'run-symbol');
     statusIcon.dataset.state = state;
     statusIcon.innerHTML = symbol(state);
+    if (expanding && index >= 3) { row.dataset.enter = 'reveal'; row.style.setProperty('--i', Math.min(index - 3, 10)); }
+    else if (previous && !previous.has(run.id)) row.dataset.enter = 'new';
+    else if (previous && previous.get(run.id) !== state) statusIcon.dataset.changed = '';
     const copy = element('div', 'run-copy');
     const titles = { success: run.commitSha ? 'Commit harian berhasil' : 'Eksekusi harian berhasil', failure: 'Automasi harian gagal', running: 'Automasi sedang berjalan', cancelled: 'Eksekusi dibatalkan', waiting: 'Eksekusi dilewati' };
     copy.append(element('h3', '', titles[state]));
@@ -136,6 +162,7 @@ function renderError(error) {
 
 function render(snapshot, now = new Date()) {
   const { state, title, description, caption } = statusCopy(snapshot, now);
+  const animate = shownState !== null; // the first render is covered by the entrance choreography
   $('status-title').textContent = title;
   $('status-description').textContent = description;
   $('status-caption').textContent = caption;
@@ -148,13 +175,13 @@ function render(snapshot, now = new Date()) {
   if (title !== shownTitle) { shownTitle = title; replay(document.querySelector('.hero'), 'is-updating'); }
   $('status-dot').dataset.state = state;
   const successAt = snapshot.lastSuccess?.completedAt || snapshot.lastSuccess?.startedAt;
-  $('last-date').textContent = formatDate(successAt);
-  $('last-time').textContent = successAt ? formatTime(successAt) : 'Menunggu eksekusi pertama';
+  setValue($('last-date'), formatDate(successAt), animate);
+  setValue($('last-time'), successAt ? formatTime(successAt) : 'Menunggu eksekusi pertama', animate);
   const succeededToday = hasSucceededOnDate(snapshot.runs, snapshot.lastSuccess, dateKey(now));
   const next = nextSchedule(now, snapshot.schedule, { succeededToday });
-  $('next-date').textContent = next?.label || '—';
-  $('duration').textContent = formatDuration(snapshot.latestRun?.durationSeconds);
-  $('run-number').textContent = snapshot.latestRun ? `Run #${snapshot.latestRun.number}` : 'Belum ada eksekusi';
+  setValue($('next-date'), next?.label || '—', animate);
+  setValue($('duration'), formatDuration(snapshot.latestRun?.durationSeconds), animate);
+  setValue($('run-number'), snapshot.latestRun ? `Run #${snapshot.latestRun.number}` : 'Belum ada eksekusi', animate);
   linkURL($('github-link'), snapshot.workflow?.url || snapshot.repository?.url || 'https://github.com');
   $('demo-notice').hidden = !isDemo;
   const generatedAt = snapshot.generatedAt && new Date(snapshot.generatedAt);
@@ -170,11 +197,25 @@ function render(snapshot, now = new Date()) {
   else renderError(null);
 }
 
+const refreshIcon = $('refresh-button').querySelector('svg');
+const refreshPaths = refreshIcon.innerHTML;
+let doneTimer;
+// Briefly turn the refresh icon into a drawn check after a manual refresh succeeds.
+function refreshDone() {
+  const button = $('refresh-button');
+  refreshIcon.innerHTML = '<path pathLength="1" d="m4.5 10.5 3.5 3.5 7.5-8"/>';
+  replay(button, 'is-done');
+  doneTimer = setTimeout(() => { refreshIcon.innerHTML = refreshPaths; button.classList.remove('is-done'); }, 1400);
+}
+
 async function refresh(manual = false) {
   if (refreshing) return;
   refreshing = true;
   const button = $('refresh-button');
+  clearTimeout(doneTimer); refreshIcon.innerHTML = refreshPaths; button.classList.remove('is-done');
   button.disabled = true; button.setAttribute('aria-busy', 'true');
+  // A fetch from Pages takes ~100ms; keep a manual spin long enough to be seen.
+  const settle = manual ? new Promise((resolve) => setTimeout(resolve, 500)) : null;
   try {
     let snapshot;
     if (isDemo) {
@@ -186,9 +227,11 @@ async function refresh(manual = false) {
       snapshot = await response.json();
     }
     currentSnapshot = validateSnapshot(snapshot);
+    await settle;
     render(currentSnapshot);
-    if (manual) toast(isDemo ? 'Data demo diperbarui.' : 'Status terbaru berhasil dimuat.');
+    if (manual) { refreshDone(); toast(isDemo ? 'Data demo diperbarui.' : 'Status terbaru berhasil dimuat.'); }
   } catch (error) {
+    await settle;
     $('data-notice').hidden = false;
     $('data-notice').textContent = location.protocol === 'file:' ? 'Buka halaman melalui server lokal (npm run dev) atau GitHub Pages agar data status dapat dimuat.' : 'Data terbaru belum dapat dimuat. Periksa koneksi atau workflow pelapor. Status yang tampil tetap menggunakan data terakhir yang berhasil dimuat.';
     if (!currentSnapshot) $('status-caption').textContent = 'Data status belum tersedia';
@@ -231,7 +274,7 @@ $('activity-bars').addEventListener('keydown', (event) => {
 });
 
 $('refresh-button').addEventListener('click', () => refresh(true));
-$('show-more').addEventListener('click', () => { showAll = !showAll; if (currentSnapshot) renderHistory(currentSnapshot); });
+$('show-more').addEventListener('click', () => { showAll = !showAll; if (currentSnapshot) renderHistory(currentSnapshot, { expanding: showAll }); });
 $('copy-error').addEventListener('click', async () => {
   if (!activeError) return;
   const text = [activeError.message, `${activeError.job || ''} / ${activeError.step || ''}`, ...(activeError.details || [])].join('\n\n');
