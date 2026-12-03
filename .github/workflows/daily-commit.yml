@@ -2,9 +2,11 @@ name: Daily Auto Commit
 
 on:
   schedule:
-    # 07:07, 10:07, 13:07, 16:07 and 19:07 WIB (Asia/Jakarta, UTC+7) = 00:07, 03:07, 06:07, 09:07 and 12:07 UTC.
+    # Every hour from 07:07 to 23:07 WIB (Asia/Jakarta, UTC+7) = 00:07 to 16:07 UTC.
+    # GitHub delays scheduled runs by hours and drops many of them under load, so many
+    # slots give the day several chances; runs after the day's commit exit without committing.
     # Minute :07 avoids the busy top-of-the-hour queue on GitHub.
-    - cron: '7 0,3,6,9,12 * * *'
+    - cron: '7 0-16 * * *'
   push:
     paths:
       - .github/workflows/daily-commit.yml

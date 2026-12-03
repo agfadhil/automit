@@ -62,10 +62,10 @@ tests/
 
 - **Everything is WIB-based.** Day boundaries are Jakarta midnight, not UTC. Use the existing helpers (`jakartaDate`/`jakartaHour` in scripts, `dateKey` in `status.js`) — never `toISOString().slice(0, 10)` on a raw date.
 - **The schedule is duplicated** and must be changed together:
-  - cron in `daily-commit.yml` (`7 0,3,6,9,12 * * *` UTC = 07:07/10:07/13:07/16:07/19:07 WIB)
+  - cron in `daily-commit.yml` (`7 0-16 * * *` UTC = hourly 07:07–23:07 WIB; hourly because GitHub delays scheduled runs by hours and drops many of them)
   - `DEFAULT_SCHEDULE` in `scripts/build-status.mjs` and `assets/status.js`
   - `assets/demo.js`, `data/status.json`, footer text in `index.html`, the README, and tests in both test files
-  - the out-of-window guard in `daily-commit.mjs` (skips when `hour < 7`, so attempts run 07:00–24:00 WIB — a delayed 19:07 slot still commits until midnight), mirrored by `isOutOfWindowSkip()` in `build-status.mjs`, which drops those skipped runs so they never count as a success. A tracked WIB day that ends without a success shows as failed in the activity chart (`dailyActivity()`) and, the next day, on the status card (`missedDay()`)
+  - the out-of-window guard in `daily-commit.mjs` (skips when `hour < 7`, so attempts run 07:00–24:00 WIB — a delayed evening slot still commits until midnight), mirrored by `isOutOfWindowSkip()` in `build-status.mjs`, which drops those skipped runs so they never count as a success. A tracked WIB day that ends without a success shows as failed in the activity chart (`dailyActivity()`) and, the next day, on the status card (`missedDay()`)
 - The workflow names `Daily Auto Commit` and file `daily-commit.yml` are hard-coded in `publish-status.yml` and `build-status.mjs`.
 - Failure conclusions (`failure`, `timed_out`, `action_required`, `startup_failure`, `stale`) are defined in both `build-status.mjs` and `status.js`.
 - Security posture of `publish-status.yml` is deliberate: read-only token in build, `persist-credentials: false`, only the default branch is checked out, nothing from the triggering run is downloaded or executed. The GitHub client only fetches constructed API paths (a check-run id is extracted from the URL rather than following it). Preserve these.

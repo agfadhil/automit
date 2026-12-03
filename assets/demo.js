@@ -15,7 +15,7 @@ export function demoSnapshot(mode = 'success', now = new Date()) {
   return {
     schemaVersion: 1, repository: { owner: 'example', name: 'automit', defaultBranch: 'main', url: 'https://github.com' },
     workflow: { file: 'daily-commit.yml', name: 'Daily Auto Commit', url: 'https://github.com' },
-    schedule: { timezone: 'Asia/Jakarta', hours: [7, 10, 13, 16, 19], minute: 7 }, generatedAt: now.toISOString(),
+    schedule: { timezone: 'Asia/Jakarta', hours: [7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23], minute: 7 }, generatedAt: now.toISOString(),
     lastSuccess: runs.find((run) => run.conclusion === 'success') || null, latestRun: runs[0] || null, runs,
     error: failedRun ? { runId: failedRun.id, message: 'Push to the repository was rejected. The workflow token is not allowed to update the default branch.', step: 'Commit and push daily activity', job: 'Daily commit', details: ['remote: Permission to example/automit.git denied to github-actions[bot].', 'fatal: unable to access repository: The requested URL returned error: 403', 'Check permissions.contents: write and the branch protection rules in the repository.'], url: 'https://github.com' } : null,
   };

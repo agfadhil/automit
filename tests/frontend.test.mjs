@@ -48,17 +48,16 @@ test('date keys change at WIB midnight and reject invalid timestamps', () => {
   assert.equal(dateKey(null), null);
 });
 
-test('next schedule advances every 3 hours at 07:07, 10:07, 13:07, 16:07, and 19:07 WIB boundaries', () => {
+test('next schedule advances every hour from 07:07 to 23:07 WIB', () => {
   const cases = [
     ['2026-10-19T23:59:59.999Z', '2026-10-20T00:07:00.000Z', 'Today, 07:07'],
     ['2026-10-20T00:06:59.999Z', '2026-10-20T00:07:00.000Z', 'Today, 07:07'],
-    ['2026-10-20T00:07:00.000Z', '2026-10-20T03:07:00.000Z', 'Today, 10:07'],
+    ['2026-10-20T00:07:00.000Z', '2026-10-20T01:07:00.000Z', 'Today, 08:07'],
     ['2026-10-20T03:06:59.999Z', '2026-10-20T03:07:00.000Z', 'Today, 10:07'],
-    ['2026-10-20T03:07:00.000Z', '2026-10-20T06:07:00.000Z', 'Today, 13:07'],
-    ['2026-10-20T06:07:00.000Z', '2026-10-20T09:07:00.000Z', 'Today, 16:07'],
-    ['2026-10-20T09:07:00.000Z', '2026-10-20T12:07:00.000Z', 'Today, 19:07'],
-    ['2026-10-20T12:06:59.999Z', '2026-10-20T12:07:00.000Z', 'Today, 19:07'],
-    ['2026-10-20T12:07:00.000Z', '2026-10-21T00:07:00.000Z', 'Tomorrow, 07:07'],
+    ['2026-10-20T06:07:00.000Z', '2026-10-20T07:07:00.000Z', 'Today, 14:07'],
+    ['2026-10-20T12:07:00.000Z', '2026-10-20T13:07:00.000Z', 'Today, 20:07'],
+    ['2026-10-20T16:06:59.999Z', '2026-10-20T16:07:00.000Z', 'Today, 23:07'],
+    ['2026-10-20T16:07:00.000Z', '2026-10-21T00:07:00.000Z', 'Tomorrow, 07:07'],
   ];
   for (const [timestamp, expectedDate, expectedLabel] of cases) {
     const next = nextSchedule(new Date(timestamp), schedule);
@@ -82,7 +81,7 @@ test('next schedule uses the Jakarta calendar across midnight and year rollover'
   assert.equal(atMidnight.date.toISOString(), '2026-10-20T00:07:00.000Z');
   assert.equal(atMidnight.label, 'Today, 07:07');
 
-  const nextYear = nextSchedule(new Date('2026-12-31T12:07:00Z'), schedule);
+  const nextYear = nextSchedule(new Date('2026-12-31T16:07:00Z'), schedule);
   assert.equal(nextYear.date.toISOString(), '2027-01-01T00:07:00.000Z');
   assert.equal(nextYear.label, 'Tomorrow, 07:07');
 });
@@ -129,12 +128,12 @@ test('status card is pending (yellow) while today has no success, and turns succ
   assert.equal(morning.title, 'Waiting for today’s commit.');
   assert.match(morning.description, /today at 07:07/);
 
-  // 07.07 attempt failed, retry at 10.07 is still ahead.
+  // 07.07 attempt failed, retry at 08.07 is still ahead.
   const failedToday = makeRun({ id: 20, conclusion: 'failure', startedAt: '2026-10-20T00:07:00Z', completedAt: '2026-10-20T00:07:20Z' });
   const afterFailure = statusCopy(makeSnapshot({ latestRun: failedToday, lastSuccess: yesterday, runs: [failedToday, yesterday] }), new Date('2026-10-20T01:00:00Z'));
   assert.equal(afterFailure.state, 'pending');
   assert.equal(afterFailure.title, 'Today’s attempt didn’t land.');
-  assert.match(afterFailure.description, /today at 10:07/);
+  assert.match(afterFailure.description, /today at 08:07/);
 
   // Retry running now.
   const running = makeRun({ id: 21, status: 'in_progress', conclusion: null, completedAt: null, durationSeconds: null, startedAt: '2026-10-20T03:07:00Z' });

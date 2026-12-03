@@ -42,7 +42,7 @@ test('initial repository has no fake success or error', async () => {
   assert.deepEqual(snapshot.schedule, DEFAULT_SCHEDULE);
   assert.deepEqual(snapshot.schedule, {
     timezone: 'Asia/Jakarta',
-    hours: [7, 10, 13, 16, 19],
+    hours: [7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23],
     minute: 7,
   });
   assert.equal(calls.length, 2);
@@ -263,7 +263,7 @@ test('daily commit is idempotent, skips out-of-window 1 AM WIB schedule runs, an
     const early = runDailyCommit({ env: { ...env, GITHUB_RUN_ID: '126' }, cwd: clone, now: new Date('2026-10-21T23:59:00Z') });
     assert.equal(early.changed, false);
     assert.equal(git(['rev-list', '--count', 'HEAD'], clone), '3');
-    // 16:59 UTC is 23:59 WIB -> a delayed 19:07 slot still attempts the commit before midnight
+    // 16:59 UTC is 23:59 WIB -> a delayed evening slot still attempts the commit before midnight
     const delayed = runDailyCommit({ env: { ...env, GITHUB_RUN_ID: '127' }, cwd: clone, now: new Date('2026-10-22T16:59:00Z') });
     assert.equal(delayed.changed, true);
     assert.equal(git(['rev-list', '--count', 'HEAD'], clone), '4');

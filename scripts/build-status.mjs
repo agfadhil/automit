@@ -7,7 +7,7 @@ export const API_VERSION = '2026-03-10';
 export const FAILURE_CONCLUSIONS = new Set(['failure', 'timed_out', 'action_required', 'startup_failure', 'stale']);
 export const DEFAULT_SCHEDULE = {
   timezone: 'Asia/Jakarta',
-  hours: [7, 10, 13, 16, 19],
+  hours: [7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23],
   minute: 7,
 };
 
@@ -30,7 +30,7 @@ function wibHour(value) {
 }
 
 // GitHub can start a scheduled run hours late. daily-commit.mjs exits 0 without
-// committing when the 19:07 slot slips past midnight into 00:00-07:00 WIB, so such
+// committing when a late slot slips past midnight into 00:00-07:00 WIB, so such
 // a run is not an attempt and must never count as the day's success.
 function isOutOfWindowSkip(run, commitsByRun) {
   if (run.event !== 'schedule' || run.status !== 'completed' || run.conclusion !== 'success') return false;
