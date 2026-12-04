@@ -3,18 +3,17 @@ import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+// A commit day runs from 07:00 WIB to 06:59 WIB the next morning. That is exactly the
+// UTC date, which is the day GitHub's contribution graph files a commit under. A late
+// run before 07:00 WIB therefore still fills the previous day if it has no commit yet.
+export function commitDay(date = new Date()) {
+  return new Date(date).toISOString().slice(0, 10);
+}
+
 export function jakartaDate(date = new Date()) {
   return new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit', day: '2-digit',
   }).format(date);
-}
-
-export function jakartaHour(date = new Date()) {
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone: 'Asia/Jakarta', hour: 'numeric', hour12: false,
-  }).formatToParts(date);
-  const hour = Number(parts.find((part) => part.type === 'hour')?.value);
-  return hour === 24 ? 0 : hour;
 }
 
 export function runDailyCommit({ env = process.env, cwd = process.cwd(), now = new Date() } = {}) {
@@ -29,12 +28,9 @@ export function runDailyCommit({ env = process.env, cwd = process.cwd(), now = n
     cwd, encoding: 'utf8', env: { ...process.env, ...env, TZ: 'Asia/Jakarta' }, stdio: ['ignore', 'pipe', 'pipe'],
   }).trim();
   if (git('status', '--porcelain')) throw new Error('The runner checkout must be clean before committing.');
-  const date = jakartaDate(now);
-  const hour = jakartaHour(now);
-  if (env.GITHUB_EVENT_NAME === 'schedule' && hour < 7) {
-    const commitSha = git('rev-parse', 'HEAD');
-    console.log(`Outside the scheduled window (07:00-24:00 WIB, now ${String(hour).padStart(2, '0')}:00 WIB); skipping the auto-commit.`);
-    return { changed: false, date, commitSha };
+  const date = commitDay(now);
+  if (date !== jakartaDate(now)) {
+    console.log(`Before 07:00 WIB: this run belongs to the commit day ${date}, which GitHub's contribution graph counts until 07:00 WIB.`);
   }
   const author = env.COMMIT_AUTHOR_NAME || env.AUTOMIT_ACTOR;
   const email = env.COMMIT_AUTHOR_EMAIL || `${env.AUTOMIT_ACTOR_ID}+${env.AUTOMIT_ACTOR}@users.noreply.github.com`;

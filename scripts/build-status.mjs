@@ -5,19 +5,20 @@ import { pathToFileURL } from 'node:url';
 export const WORKFLOW_FILE = 'daily-commit.yml';
 export const API_VERSION = '2026-03-10';
 export const FAILURE_CONCLUSIONS = new Set(['failure', 'timed_out', 'action_required', 'startup_failure', 'stale']);
+export const HISTORY_DAYS = 31;
+const MAX_RUN_PAGES = 10;
 export const DEFAULT_SCHEDULE = {
   timezone: 'Asia/Jakarta',
-  hours: [7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23],
+  hours: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23],
   minute: 7,
 };
 
-function wibDateKey(value) {
+// Commit day: 07:00 WIB to 06:59 WIB the next morning, i.e. the UTC date that GitHub's
+// contribution graph uses. Must match commitDay() in daily-commit.mjs and dayKey() in status.js.
+function commitDayKey(value) {
   if (!value) return null;
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return null;
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit', day: '2-digit',
-  }).format(date);
+  return Number.isNaN(date.getTime()) ? null : date.toISOString().slice(0, 10);
 }
 
 function wibHour(value) {
@@ -29,10 +30,10 @@ function wibHour(value) {
   return hour === 24 ? 0 : hour;
 }
 
-// GitHub can start a scheduled run hours late. daily-commit.mjs exits 0 without
-// committing when a late slot slips past midnight into 00:00-07:00 WIB, so such
-// a run is not an attempt and must never count as the day's success.
-function isOutOfWindowSkip(run, commitsByRun) {
+// A successful scheduled run before 07:00 WIB that made no commit never counts as a day's
+// success: under the commit-day model it found the previous day already recorded, and
+// before that model daily-commit.mjs skipped those hours without committing at all.
+function isEarlyNoOpRun(run, commitsByRun) {
   if (run.event !== 'schedule' || run.status !== 'completed' || run.conclusion !== 'success') return false;
   if (commitsByRun.has(Number(run.id))) return false;
   const hour = wibHour(run.run_started_at || run.created_at);
@@ -40,18 +41,18 @@ function isOutOfWindowSkip(run, commitsByRun) {
 }
 
 function filterRedundantDailyRuns(rawRuns, commitsByRun) {
-  // Sort oldest-first to find the first successful run per WIB day.
-  // Subsequent scheduled runs on the same WIB day that exit 0 without creating a commit
+  // Sort oldest-first to find the first successful run per commit day.
+  // Subsequent scheduled runs on the same commit day that exit 0 without creating a commit
   // are no-op checks after the 1x daily target has already been met.
   const chronological = [...rawRuns].reverse();
   const succeededDays = new Set();
   const redundantIds = new Set();
   for (const run of chronological) {
-    if (isOutOfWindowSkip(run, commitsByRun)) {
+    if (isEarlyNoOpRun(run, commitsByRun)) {
       redundantIds.add(Number(run.id));
       continue;
     }
-    const day = wibDateKey(run.run_started_at || run.created_at);
+    const day = commitDayKey(run.run_started_at || run.created_at);
     if (!day) continue;
     if (run.status === 'completed' && run.conclusion === 'success') {
       const hasCommit = commitsByRun.has(Number(run.id));
@@ -155,9 +156,17 @@ export async function collectStatus({
   const prefix = `/repos/${repository}`;
   const repo = await get(prefix);
   const branch = repo.default_branch;
-  const query = `per_page=100&branch=${encodeURIComponent(branch)}`;
-  const rawResponse = await get(`${prefix}/actions/workflows/${WORKFLOW_FILE}/runs?${query}`, { allowNotFound: true });
-  const runsById = new Map((rawResponse?.workflow_runs || []).map((run) => [Number(run.id), run]));
+  // Hourly slots make far more than 100 runs a month, so page through every run created
+  // within the activity window (the API caps a filtered listing at 1,000 results).
+  const since = commitDayKey(now.getTime() - HISTORY_DAYS * 86_400_000);
+  const query = `per_page=100&branch=${encodeURIComponent(branch)}&created=${encodeURIComponent(`>=${since}`)}`;
+  const runsById = new Map();
+  for (let page = 1; page <= MAX_RUN_PAGES; page += 1) {
+    const response = await get(`${prefix}/actions/workflows/${WORKFLOW_FILE}/runs?${query}&page=${page}`, { allowNotFound: true });
+    const pageRuns = response?.workflow_runs || [];
+    for (const run of pageRuns) runsById.set(Number(run.id), run);
+    if (pageRuns.length < 100) break;
+  }
   // GitHub's run-list endpoint can lag behind the completion webhook. Prefer a
   // validated completion payload for the same attempt, but never overwrite a
   // newer rerun with an older completion event.

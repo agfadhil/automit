@@ -1,4 +1,4 @@
-import { dailyActivity, dateKey, formatDate, formatDuration, formatRunDate, formatTime, hasSucceededOnDate, nextSchedule, plural, relativeTime, runState, safeURL, statusCopy, validateSnapshot } from './status.js';
+import { dailyActivity, dayKey, formatDate, formatDuration, formatRunDate, formatTime, hasSucceededOnDate, nextSchedule, plural, relativeTime, runState, safeURL, statusCopy, validateSnapshot } from './status.js';
 
 const $ = (id) => document.getElementById(id);
 const demoMode = new URLSearchParams(location.search).get('demo');
@@ -177,7 +177,7 @@ function render(snapshot, now = new Date()) {
   const successAt = snapshot.lastSuccess?.completedAt || snapshot.lastSuccess?.startedAt;
   setValue($('last-date'), formatDate(successAt), animate);
   setValue($('last-time'), successAt ? formatTime(successAt) : 'Waiting for the first run', animate);
-  const succeededToday = hasSucceededOnDate(snapshot.runs, snapshot.lastSuccess, dateKey(now));
+  const succeededToday = hasSucceededOnDate(snapshot.runs, snapshot.lastSuccess, dayKey(now));
   const next = nextSchedule(now, snapshot.schedule, { succeededToday });
   setValue($('next-date'), next?.label || '—', animate);
   setValue($('duration'), formatDuration(snapshot.latestRun?.durationSeconds), animate);

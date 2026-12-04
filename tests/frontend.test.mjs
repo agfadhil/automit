@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   dailyActivity,
   dateKey,
+  dayKey,
   DEFAULT_SCHEDULE,
   formatDate,
   formatDuration,
@@ -48,16 +49,22 @@ test('date keys change at WIB midnight and reject invalid timestamps', () => {
   assert.equal(dateKey(null), null);
 });
 
-test('next schedule advances every hour from 07:07 to 23:07 WIB', () => {
+test('commit day keys change at 07:00 WIB, the UTC date GitHub contributions use', () => {
+  assert.equal(dayKey('2026-10-20T23:59:59.999Z'), '2026-10-20'); // 06:59 WIB on 21 Oct
+  assert.equal(dayKey('2026-10-21T00:00:00.000Z'), '2026-10-21'); // 07:00 WIB on 21 Oct
+  assert.equal(dayKey('2026-12-03T04:21:00+07:00'), '2026-12-02');
+  assert.equal(dayKey('invalid timestamp'), null);
+});
+
+test('next schedule advances every hour at :07 WIB, around the clock', () => {
   const cases = [
     ['2026-10-19T23:59:59.999Z', '2026-10-20T00:07:00.000Z', 'Today, 07:07'],
-    ['2026-10-20T00:06:59.999Z', '2026-10-20T00:07:00.000Z', 'Today, 07:07'],
     ['2026-10-20T00:07:00.000Z', '2026-10-20T01:07:00.000Z', 'Today, 08:07'],
     ['2026-10-20T03:06:59.999Z', '2026-10-20T03:07:00.000Z', 'Today, 10:07'],
-    ['2026-10-20T06:07:00.000Z', '2026-10-20T07:07:00.000Z', 'Today, 14:07'],
-    ['2026-10-20T12:07:00.000Z', '2026-10-20T13:07:00.000Z', 'Today, 20:07'],
     ['2026-10-20T16:06:59.999Z', '2026-10-20T16:07:00.000Z', 'Today, 23:07'],
-    ['2026-10-20T16:07:00.000Z', '2026-10-21T00:07:00.000Z', 'Tomorrow, 07:07'],
+    ['2026-10-20T16:07:00.000Z', '2026-10-20T17:07:00.000Z', 'Tomorrow, 00:07'],
+    ['2026-10-20T17:07:00.000Z', '2026-10-20T18:07:00.000Z', 'Today, 01:07'],
+    ['2026-10-20T23:07:00.000Z', '2026-10-21T00:07:00.000Z', 'Today, 07:07'],
   ];
   for (const [timestamp, expectedDate, expectedLabel] of cases) {
     const next = nextSchedule(new Date(timestamp), schedule);
@@ -71,6 +78,11 @@ test('next schedule jumps to tomorrow 07:07 once today has already succeeded', (
   assert.equal(afterMorningSuccess.date.toISOString(), '2026-10-21T00:07:00.000Z');
   assert.equal(afterMorningSuccess.label, 'Tomorrow, 07:07');
 
+  // 03:00 WIB on 21 Oct after 20 Oct's commit landed: the next commit day starts at 07:00 WIB.
+  const afterNightSuccess = nextSchedule(new Date('2026-10-20T20:00:00.000Z'), schedule, { succeededToday: true });
+  assert.equal(afterNightSuccess.date.toISOString(), '2026-10-21T00:07:00.000Z');
+  assert.equal(afterNightSuccess.label, 'Today, 07:07');
+
   const todaySuccessRun = makeRun({ startedAt: '2026-10-20T03:00:00Z', completedAt: '2026-10-20T03:00:20Z' });
   assert.equal(hasSucceededOnDate([todaySuccessRun], todaySuccessRun, '2026-10-20'), true);
   assert.equal(hasSucceededOnDate([], null, '2026-10-20'), false);
@@ -78,12 +90,12 @@ test('next schedule jumps to tomorrow 07:07 once today has already succeeded', (
 
 test('next schedule uses the Jakarta calendar across midnight and year rollover', () => {
   const atMidnight = nextSchedule(new Date('2026-10-19T17:00:00Z'), schedule);
-  assert.equal(atMidnight.date.toISOString(), '2026-10-20T00:07:00.000Z');
-  assert.equal(atMidnight.label, 'Today, 07:07');
+  assert.equal(atMidnight.date.toISOString(), '2026-10-19T17:07:00.000Z');
+  assert.equal(atMidnight.label, 'Today, 00:07');
 
   const nextYear = nextSchedule(new Date('2026-12-31T16:07:00Z'), schedule);
-  assert.equal(nextYear.date.toISOString(), '2027-01-01T00:07:00.000Z');
-  assert.equal(nextYear.label, 'Tomorrow, 07:07');
+  assert.equal(nextYear.date.toISOString(), '2026-12-31T17:07:00.000Z');
+  assert.equal(nextYear.label, 'Tomorrow, 00:07');
 });
 
 test('a failed latest run preserves the actual previous success time', () => {
@@ -122,8 +134,13 @@ test('status card is pending (yellow) while today has no success, and turns succ
   const yesterday = makeRun({ id: 19, startedAt: '2026-10-19T03:07:00Z', completedAt: '2026-10-19T03:07:20Z' });
   const base = { latestRun: yesterday, lastSuccess: yesterday, runs: [yesterday] };
 
-  // 06.00 WIB: first attempt of the day (07.07) has not started yet.
-  const morning = statusCopy(makeSnapshot(base), new Date('2026-10-19T23:00:00Z'));
+  // 06.00 WIB on 20 Oct: 19 Oct's commit day is still open and already has its commit.
+  const beforeSeven = statusCopy(makeSnapshot(base), new Date('2026-10-19T23:00:00Z'));
+  assert.equal(beforeSeven.state, 'success');
+  assert.match(beforeSeven.description, /Yesterday’s commit is locked in/);
+
+  // 07.01 WIB: a new commit day, first attempt (07.07) has not started yet.
+  const morning = statusCopy(makeSnapshot(base), new Date('2026-10-20T00:01:00Z'));
   assert.equal(morning.state, 'pending');
   assert.equal(morning.title, 'Waiting for today’s commit.');
   assert.match(morning.description, /today at 07:07/);
@@ -166,11 +183,17 @@ test('status card reports a missed day instead of the previous day success', () 
   assert.equal(inProgress.state, 'pending');
   assert.equal(inProgress.title, 'Waiting for today’s commit.');
 
-  // 2026-10-21 00.00 WIB: 2026-10-20 ended without a commit.
+  // 00.00-07.00 WIB on 21 Oct: GitHub still counts a commit for 20 Oct, so keep trying.
   const afterMidnight = statusCopy(snapshot, new Date('2026-10-20T17:00:00Z'));
-  assert.equal(afterMidnight.state, 'failure');
-  assert.equal(afterMidnight.title, 'Yesterday’s commit was missed.');
-  assert.match(afterMidnight.description, /yesterday \(20 Oct 2026\)/);
+  assert.equal(afterMidnight.state, 'pending');
+  assert.equal(afterMidnight.title, 'Still catching up on yesterday’s commit.');
+  assert.match(afterMidnight.description, /Next attempt today at 00:07\. GitHub still counts a commit for 20 Oct 2026 until 07:00 WIB\./);
+
+  // 07.00 WIB on 21 Oct: 20 Oct ended without a commit.
+  const missed = statusCopy(snapshot, new Date('2026-10-21T00:00:00Z'));
+  assert.equal(missed.state, 'failure');
+  assert.equal(missed.title, 'A daily commit was missed.');
+  assert.match(missed.description, /No commit landed for 20 Oct 2026/);
 
   const recovered = makeRun({ id: 21, startedAt: '2026-10-21T02:07:00Z', completedAt: '2026-10-21T02:07:20Z' });
   const afterRecovery = makeSnapshot({ latestRun: recovered, lastSuccess: recovered, runs: [recovered, daySuccess] });
@@ -210,7 +233,7 @@ test('daily activity marks day as success once a retry succeeds while preserving
   assert.deepEqual(days.at(-1).runs.map((run) => run.id), [20, 19]);
 });
 
-test('a tracked day that ended at 24:00 WIB without success is a failure, not waiting', () => {
+test('a tracked day that ended at 07:00 WIB the next morning without success is a failure, not waiting', () => {
   const succeeded = makeRun({ id: 17, startedAt: '2026-10-17T00:07:00Z' });
   const cancelled = makeRun({ id: 18, conclusion: 'cancelled', startedAt: '2026-10-18T00:07:00Z' });
   const evening = new Date('2026-10-20T16:59:59Z');
@@ -222,13 +245,15 @@ test('a tracked day that ended at 24:00 WIB without success is a failure, not wa
     ['2026-10-20', 'pending'],
   ]);
   const midnight = dailyActivity([succeeded], new Date('2026-10-20T17:00:00Z'), 2);
-  assert.deepEqual(midnight.map((day) => day.state), ['failure', 'pending']);
+  assert.deepEqual(midnight.map((day) => [day.key, day.state]), [['2026-10-19', 'failure'], ['2026-10-20', 'pending']]);
+  const seven = dailyActivity([succeeded], new Date('2026-10-21T00:00:00Z'), 2);
+  assert.deepEqual(seven.map((day) => [day.key, day.state]), [['2026-10-20', 'failure'], ['2026-10-21', 'pending']]);
 });
 
-test('daily activity groups runs at the WIB date boundary rather than the UTC date', () => {
-  const previousDay = makeRun({ id: 18, startedAt: '2026-10-19T16:59:59Z' });
-  const currentDay = makeRun({ id: 19, conclusion: 'failure', startedAt: '2026-10-19T17:00:00Z' });
-  const days = dailyActivity([previousDay, currentDay], now, 2);
+test('daily activity groups runs by commit day: a run before 07:00 WIB fills the previous day', () => {
+  const lateFill = makeRun({ id: 18, startedAt: '2026-10-19T23:59:59Z' }); // 06:59 WIB on 20 Oct
+  const currentDay = makeRun({ id: 19, conclusion: 'failure', startedAt: '2026-10-20T00:00:00Z' }); // 07:00 WIB
+  const days = dailyActivity([lateFill, currentDay], now, 2);
   assert.deepEqual(days.map((day) => [day.key, day.state, day.runs.map((run) => run.id)]), [
     ['2026-10-19', 'success', [18]],
     ['2026-10-20', 'pending', [19]],

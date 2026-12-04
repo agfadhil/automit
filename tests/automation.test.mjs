@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { collectStatus, createGitHubClient, DEFAULT_SCHEDULE, normalizeRun, sanitizeMessage } from '../scripts/build-status.mjs';
-import { jakartaDate, jakartaHour, runDailyCommit } from '../scripts/daily-commit.mjs';
+import { commitDay, jakartaDate, runDailyCommit } from '../scripts/daily-commit.mjs';
 
 const repository = { owner: { login: 'fadhil' }, name: 'automit', private: false,
   default_branch: 'main', html_url: 'https://github.com/fadhil/automit' };
@@ -42,7 +42,7 @@ test('initial repository has no fake success or error', async () => {
   assert.deepEqual(snapshot.schedule, DEFAULT_SCHEDULE);
   assert.deepEqual(snapshot.schedule, {
     timezone: 'Asia/Jakarta',
-    hours: [7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23],
+    hours: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23],
     minute: 7,
   });
   assert.equal(calls.length, 2);
@@ -87,10 +87,10 @@ test('filters out redundant same-day no-op schedule checks after daily commit su
   assert.equal(snapshot.lastSuccess.commitSha, 'retry-pushed-sha');
 });
 
-test('late scheduled runs skipped outside the WIB window never count as the day succeeding', async () => {
+test('no-op scheduled runs before 07:00 WIB never count as the day succeeding', async () => {
   const failedAt7 = run(20, 'failure', { run_started_at: '2026-10-20T00:00:00Z', updated_at: '2026-10-20T00:00:15Z' });
   const failedAt19 = run(21, 'failure', { run_started_at: '2026-10-20T12:00:00Z', updated_at: '2026-10-20T12:00:15Z' });
-  // The 19:00 slot delayed past midnight to 00:30 and 06:59 WIB the next day.
+  // Late slots at 00:30 and 06:59 WIB the next morning that made no commit.
   const skippedAfterMidnight = run(22, 'success', { run_started_at: '2026-10-20T17:30:00Z', updated_at: '2026-10-20T17:30:09Z' });
   const skippedBeforeSeven = run(23, 'success', { run_started_at: '2026-10-20T23:59:00Z', updated_at: '2026-10-20T23:59:09Z' });
   const { get } = mockApi({
@@ -101,6 +101,36 @@ test('late scheduled runs skipped outside the WIB window never count as the day 
   assert.deepEqual(snapshot.runs.map((item) => item.id), [21, 20]);
   assert.equal(snapshot.latestRun.conclusion, 'failure');
   assert.equal(snapshot.error.runId, 21);
+});
+
+test('a run before 07:00 WIB that committed fills the previous commit day', async () => {
+  // 04:21 WIB on 21 Oct is 21:21 UTC on 20 Oct: GitHub files the commit under 20 Oct.
+  const lateCommit = run(22, 'success', { run_started_at: '2026-10-20T21:21:00Z', updated_at: '2026-10-20T21:21:12Z' });
+  const { get } = mockApi({
+    runs: [lateCommit],
+    commits: [{ sha: 'late-sha', commit: { message: 'chore: daily activity 2026-10-20\n\nAutomit-Run: 22\nhttps://github.com/fadhil/automit/actions/runs/22' } }],
+  });
+  const snapshot = await collectStatus({ repository: 'fadhil/automit', get });
+  assert.deepEqual(snapshot.runs.map((item) => item.id), [22]);
+  assert.equal(snapshot.lastSuccess.commitSha, 'late-sha');
+});
+
+test('run history pages through every run in the activity window', async () => {
+  const page = (start, count) => Array.from({ length: count }, (_, index) => run(start - index, 'success', {
+    run_started_at: '2026-10-20T03:00:00Z', created_at: '2026-10-20T03:00:00Z', updated_at: '2026-10-20T03:00:09Z' }));
+  const pages = { 1: page(1000, 100), 2: page(900, 100), 3: page(800, 7) };
+  const calls = [];
+  const get = async (path) => {
+    calls.push(path);
+    if (path === '/repos/fadhil/automit') return repository;
+    if (path.includes('/runs?')) return { workflow_runs: pages[new URLSearchParams(path.split('?')[1]).get('page')] || [] };
+    if (path.includes('/commits?')) return [];
+    throw new Error(`Unexpected API request: ${path}`);
+  };
+  await collectStatus({ repository: 'fadhil/automit', get, now: new Date('2026-10-20T05:00:00Z') });
+  const runCalls = calls.filter((path) => path.includes('/runs?'));
+  assert.equal(runCalls.length, 3);
+  assert.equal(new URLSearchParams(runCalls[0].split('?')[1]).get('created'), '>=2026-09-19');
 });
 
 test('failed push remains visible while preserving last successful execution', async () => {
@@ -211,15 +241,16 @@ test('token is sent only to constructed GitHub API routes; API errors do not exp
   await assert.rejects(get('/repos/fadhil/automit'), /GitHub API request failed \(403\)/);
 });
 
-test('Jakarta date and hour change at local WIB boundaries rather than UTC', () => {
-  assert.equal(jakartaDate(new Date('2026-10-20T16:59:59Z')), '2026-10-20');
+test('a commit day runs from 07:00 WIB to 06:59 WIB the next morning (the UTC date)', () => {
+  assert.equal(commitDay(new Date('2026-10-20T00:00:00Z')), '2026-10-20'); // 07:00 WIB
+  assert.equal(commitDay(new Date('2026-10-20T16:59:59Z')), '2026-10-20'); // 23:59 WIB
+  assert.equal(commitDay(new Date('2026-10-20T21:21:00Z')), '2026-10-20'); // 04:21 WIB on 21 Oct
+  assert.equal(commitDay(new Date('2026-10-20T23:59:59Z')), '2026-10-20'); // 06:59 WIB on 21 Oct
+  assert.equal(commitDay(new Date('2026-10-21T00:00:00Z')), '2026-10-21'); // 07:00 WIB on 21 Oct
   assert.equal(jakartaDate(new Date('2026-10-20T17:00:00Z')), '2026-10-21');
-  assert.equal(jakartaHour(new Date('2026-10-20T18:00:00Z')), 1);
-  assert.equal(jakartaHour(new Date('2026-10-20T00:00:00Z')), 7);
-  assert.equal(jakartaHour(new Date('2026-10-20T12:00:00Z')), 19);
 });
 
-test('daily commit is idempotent, skips out-of-window 1 AM WIB schedule runs, and uses the human actor email', () => {
+test('daily commit is idempotent per commit day, fills a missed day before 07:00 WIB, and uses the human actor email', () => {
   const directory = mkdtempSync(join(tmpdir(), 'automit-git-'));
   const remote = join(directory, 'remote.git');
   const clone = join(directory, 'clone');
@@ -237,12 +268,9 @@ test('daily commit is idempotent, skips out-of-window 1 AM WIB schedule runs, an
     const env = { GITHUB_ACTIONS: 'true', DEFAULT_BRANCH: 'main', GITHUB_REPOSITORY: 'fadhil/automit',
       GITHUB_RUN_ID: '123', AUTOMIT_ACTOR: 'fadhil', AUTOMIT_ACTOR_ID: '456', GITHUB_SERVER_URL: 'https://github.com',
       GITHUB_EVENT_NAME: 'schedule' };
-    // 18:00 UTC is 01:00 AM WIB next day -> must be skipped by the 07:00-24:00 WIB window guard
-    const tooEarly = runDailyCommit({ env, cwd: clone, now: new Date('2026-10-19T18:00:00Z') });
-    assert.equal(tooEarly.changed, false);
-    assert.equal(git(['rev-list', '--count', 'HEAD'], clone), '1');
-
-    // 00:00 UTC is 07:00 AM WIB -> first scheduled check succeeds
+    const commits = () => git(['rev-list', '--count', 'HEAD'], clone);
+    const recorded = () => JSON.parse(readFileSync(join(clone, 'data/activity.json'), 'utf8')).date;
+    // 00:00 UTC is 07:00 WIB -> the first slot of 20 Oct commits
     const first = runDailyCommit({ env, cwd: clone, now: new Date('2026-10-20T00:00:00Z') });
     assert.equal(first.changed, true);
     assert.equal(git(['log', '-1', '--format=%ae'], clone), '456+fadhil@users.noreply.github.com');
@@ -250,24 +278,29 @@ test('daily commit is idempotent, skips out-of-window 1 AM WIB schedule runs, an
     assert.equal(saved.date, '2026-10-20');
     assert.equal(saved.runId, 123);
     assert.equal(saved.recordedAt, '2026-10-20T00:00:00.000Z');
-    // 03:00 UTC is 10:00 AM WIB -> already committed today, no-op
+    // 03:00 UTC is 10:00 WIB -> already committed, no-op
     const second = runDailyCommit({ env: { ...env, GITHUB_RUN_ID: '124' }, cwd: clone, now: new Date('2026-10-20T03:00:00Z') });
     assert.equal(second.changed, false);
-    assert.equal(git(['rev-list', '--count', 'HEAD'], clone), '2');
     assert.equal(second.commitSha, first.commitSha);
-    // Next day 00:00 UTC (07:00 AM WIB) -> commits for the new day
-    const third = runDailyCommit({ env: { ...env, GITHUB_RUN_ID: '125' }, cwd: clone, now: new Date('2026-10-21T00:00:00Z') });
-    assert.equal(third.changed, true);
-    assert.equal(git(['rev-list', '--count', 'HEAD'], clone), '3');
-    // 23:59 UTC is 06:59 WIB -> before the window, skipped even though the day has no commit yet
-    const early = runDailyCommit({ env: { ...env, GITHUB_RUN_ID: '126' }, cwd: clone, now: new Date('2026-10-21T23:59:00Z') });
+    // 20:00 UTC is 03:00 WIB on 21 Oct -> still 20 Oct's commit day, already recorded
+    const night = runDailyCommit({ env: { ...env, GITHUB_RUN_ID: '125' }, cwd: clone, now: new Date('2026-10-20T20:00:00Z') });
+    assert.equal(night.changed, false);
+    assert.equal(commits(), '2');
+    // No run lands during 21 Oct. 21:21 UTC is 04:21 WIB on 22 Oct -> fills 21 Oct
+    const late = runDailyCommit({ env: { ...env, GITHUB_RUN_ID: '126' }, cwd: clone, now: new Date('2026-10-21T21:21:00Z') });
+    assert.equal(late.changed, true);
+    assert.equal(late.date, '2026-10-21');
+    assert.equal(recorded(), '2026-10-21');
+    assert.equal(git(['log', '-1', '--format=%s'], clone), 'chore: daily activity 2026-10-21');
+    // 23:59 UTC is 06:59 WIB on 22 Oct -> 21 Oct is already filled, no-op
+    const early = runDailyCommit({ env: { ...env, GITHUB_RUN_ID: '127' }, cwd: clone, now: new Date('2026-10-21T23:59:00Z') });
     assert.equal(early.changed, false);
-    assert.equal(git(['rev-list', '--count', 'HEAD'], clone), '3');
-    // 16:59 UTC is 23:59 WIB -> a delayed evening slot still attempts the commit before midnight
-    const delayed = runDailyCommit({ env: { ...env, GITHUB_RUN_ID: '127' }, cwd: clone, now: new Date('2026-10-22T16:59:00Z') });
-    assert.equal(delayed.changed, true);
-    assert.equal(git(['rev-list', '--count', 'HEAD'], clone), '4');
-    assert.equal(JSON.parse(readFileSync(join(clone, 'data/activity.json'), 'utf8')).date, '2026-10-22');
+    assert.equal(commits(), '3');
+    // 00:07 UTC is 07:07 WIB on 22 Oct -> a new commit day
+    const next = runDailyCommit({ env: { ...env, GITHUB_RUN_ID: '128' }, cwd: clone, now: new Date('2026-10-22T00:07:00Z') });
+    assert.equal(next.changed, true);
+    assert.equal(recorded(), '2026-10-22');
+    assert.equal(commits(), '4');
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
