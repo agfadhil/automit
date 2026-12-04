@@ -3,13 +3,6 @@ import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-// A commit day runs from 07:00 WIB to 06:59 WIB the next morning. That is exactly the
-// UTC date, which is the day GitHub's contribution graph files a commit under. A late
-// run before 07:00 WIB therefore still fills the previous day if it has no commit yet.
-export function commitDay(date = new Date()) {
-  return new Date(date).toISOString().slice(0, 10);
-}
-
 export function jakartaDate(date = new Date()) {
   return new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit', day: '2-digit',
@@ -24,14 +17,13 @@ export function runDailyCommit({ env = process.env, cwd = process.cwd(), now = n
   if (!branch || branch.startsWith('-') || !env.GITHUB_REPOSITORY || !env.GITHUB_RUN_ID) {
     throw new Error('Repository, default branch or workflow run context is missing.');
   }
+  // TZ gives commits a +07:00 timestamp. GitHub's contribution graph files a commit under
+  // the date in that offset, so it must stay in step with jakartaDate().
   const git = (...args) => execFileSync('git', args, {
     cwd, encoding: 'utf8', env: { ...process.env, ...env, TZ: 'Asia/Jakarta' }, stdio: ['ignore', 'pipe', 'pipe'],
   }).trim();
   if (git('status', '--porcelain')) throw new Error('The runner checkout must be clean before committing.');
-  const date = commitDay(now);
-  if (date !== jakartaDate(now)) {
-    console.log(`Before 07:00 WIB: this run belongs to the commit day ${date}, which GitHub's contribution graph counts until 07:00 WIB.`);
-  }
+  const date = jakartaDate(now);
   const author = env.COMMIT_AUTHOR_NAME || env.AUTOMIT_ACTOR;
   const email = env.COMMIT_AUTHOR_EMAIL || `${env.AUTOMIT_ACTOR_ID}+${env.AUTOMIT_ACTOR}@users.noreply.github.com`;
   if (!author || (!env.COMMIT_AUTHOR_EMAIL && (!env.AUTOMIT_ACTOR_ID || !env.AUTOMIT_ACTOR))) {

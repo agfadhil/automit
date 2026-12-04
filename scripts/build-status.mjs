@@ -13,12 +13,13 @@ export const DEFAULT_SCHEDULE = {
   minute: 7,
 };
 
-// Commit day: 07:00 WIB to 06:59 WIB the next morning, i.e. the UTC date that GitHub's
-// contribution graph uses. Must match commitDay() in daily-commit.mjs and dayKey() in status.js.
-function commitDayKey(value) {
+function wibDateKey(value) {
   if (!value) return null;
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? null : date.toISOString().slice(0, 10);
+  if (Number.isNaN(date.getTime())) return null;
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).format(date);
 }
 
 function wibHour(value) {
@@ -30,9 +31,9 @@ function wibHour(value) {
   return hour === 24 ? 0 : hour;
 }
 
-// A successful scheduled run before 07:00 WIB that made no commit never counts as a day's
-// success: under the commit-day model it found the previous day already recorded, and
-// before that model daily-commit.mjs skipped those hours without committing at all.
+// A successful scheduled run before 07:00 WIB that made no commit is never evidence of
+// that day's commit. Older versions of daily-commit.mjs skipped those hours without
+// committing; today it only happens as a no-op after the day's commit.
 function isEarlyNoOpRun(run, commitsByRun) {
   if (run.event !== 'schedule' || run.status !== 'completed' || run.conclusion !== 'success') return false;
   if (commitsByRun.has(Number(run.id))) return false;
@@ -41,8 +42,8 @@ function isEarlyNoOpRun(run, commitsByRun) {
 }
 
 function filterRedundantDailyRuns(rawRuns, commitsByRun) {
-  // Sort oldest-first to find the first successful run per commit day.
-  // Subsequent scheduled runs on the same commit day that exit 0 without creating a commit
+  // Sort oldest-first to find the first successful run per WIB day.
+  // Subsequent scheduled runs on the same WIB day that exit 0 without creating a commit
   // are no-op checks after the 1x daily target has already been met.
   const chronological = [...rawRuns].reverse();
   const succeededDays = new Set();
@@ -52,7 +53,7 @@ function filterRedundantDailyRuns(rawRuns, commitsByRun) {
       redundantIds.add(Number(run.id));
       continue;
     }
-    const day = commitDayKey(run.run_started_at || run.created_at);
+    const day = wibDateKey(run.run_started_at || run.created_at);
     if (!day) continue;
     if (run.status === 'completed' && run.conclusion === 'success') {
       const hasCommit = commitsByRun.has(Number(run.id));
@@ -158,15 +159,21 @@ export async function collectStatus({
   const branch = repo.default_branch;
   // Hourly slots make far more than 100 runs a month, so page through every run created
   // within the activity window (the API caps a filtered listing at 1,000 results).
-  const since = commitDayKey(now.getTime() - HISTORY_DAYS * 86_400_000);
-  const query = `per_page=100&branch=${encodeURIComponent(branch)}&created=${encodeURIComponent(`>=${since}`)}`;
+  const since = wibDateKey(now.getTime() - HISTORY_DAYS * 86_400_000);
+  const runsPath = `${prefix}/actions/workflows/${WORKFLOW_FILE}/runs?per_page=100&branch=${encodeURIComponent(branch)}`;
+  const created = encodeURIComponent(`>=${since}`);
   const runsById = new Map();
-  for (let page = 1; page <= MAX_RUN_PAGES; page += 1) {
-    const response = await get(`${prefix}/actions/workflows/${WORKFLOW_FILE}/runs?${query}&page=${page}`, { allowNotFound: true });
-    const pageRuns = response?.workflow_runs || [];
+  const collect = async (path) => {
+    const pageRuns = (await get(path, { allowNotFound: true }))?.workflow_runs || [];
     for (const run of pageRuns) runsById.set(Number(run.id), run);
-    if (pageRuns.length < 100) break;
+    return pageRuns.length;
+  };
+  for (let page = 1; page <= MAX_RUN_PAGES; page += 1) {
+    if (await collect(`${runsPath}&created=${created}&page=${page}`) < 100) break;
   }
+  // Nothing in the window (e.g. the workflow was off for over a month): keep showing the
+  // last runs that exist instead of claiming it never ran.
+  if (!runsById.size) await collect(runsPath);
   // GitHub's run-list endpoint can lag behind the completion webhook. Prefer a
   // validated completion payload for the same attempt, but never overwrite a
   // newer rerun with an older completion event.
